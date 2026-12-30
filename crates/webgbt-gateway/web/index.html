@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebGBT</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>WebGBT</h1>
+  <span id="state" role="status"></span>
+  <button id="pause" type="button" hidden></button>
+</header>
+<p id="notice" role="alert" hidden></p>
+<main id="main" hidden>
+  <div class="column">
+    <section aria-live="polite">
+      <h2 data-t="waiting"></h2>
+      <div id="waiting"></div>
+    </section>
+    <section>
+      <h2 data-t="relay"></h2>
+      <p class="hint" data-t="relayHint"></p>
+      <div class="row"><button id="primer" type="button" data-t="copyPrimer"></button></div>
+      <label for="paste" data-t="pasteLabel"></label>
+      <textarea id="paste" rows="5" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="check" type="button" class="primary" data-t="check"></button>
+        <button id="rerun" type="button" data-t="rerun" hidden></button>
+      </div>
+      <p id="relayProblem" class="problem" role="alert" hidden></p>
+      <div id="relayResult"></div>
+    </section>
+  </div>
+  <div class="column">
+    <section id="planSection" hidden>
+      <h2 data-t="plan"></h2>
+      <div id="plans"></div>
+    </section>
+    <section>
+      <h2 data-t="access"></h2>
+      <div id="access"></div>
+    </section>
+    <section>
+      <h2 data-t="activity"></h2>
+      <ol id="activity"></ol>
+    </section>
+  </div>
+</main>
+</body>
+</html>

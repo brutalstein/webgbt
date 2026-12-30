@@ -1,0 +1,29 @@
+[package]
+name = "webgbt-tools"
+description = "Built-in file, search, edit and command tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+webgbt-protocol.workspace = true
+webgbt-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+regex.workspace = true
+cap-std = "4"
+ignore = "0.4"
+similar = "3"
+which = "8"
+dunce.workspace = true
+process-wrap = { version = "11", features = ["tokio1"] }
+
+[dev-dependencies]
+tempfile = "3"
