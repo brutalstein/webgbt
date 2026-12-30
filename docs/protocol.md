@@ -15,10 +15,12 @@ Standard [Model Context Protocol](https://modelcontextprotocol.io/specification/
 
 | Tool | Arguments | Read-only |
 | --- | --- | --- |
+| `project_overview` | `path` | yes |
 | `list_dir` | `path?`, `depth?` | yes |
-| `read_file` | `path`, `start_line?`, `max_lines?` | yes |
-| `search` | `query`, `path?`, `regex?`, `glob?`, `max_results?` | yes |
-| `edit_file` | `path`, `old_text`, `new_text` (empty `old_text` creates a file) | no |
+| `read_file` | `path`, `start_line?`, `max_lines?`, `outline?`, `also?` | yes |
+| `search` | `query`, `path`, `regex?`, `glob?`, `max_results?` | yes |
+| `update_plan` | `folder`, `goal?`, `request?`, `add?`, `set?`, `note?`, `replace?` | no: it writes WebGBT's own records |
+| `edit_files` | `edits`: list of `path`, `old_text`, `new_text` (empty `old_text` creates a file) | no |
 | `run_command` | `cwd`, `program`, `args?`, `timeout_seconds?` | no |
 | `wait_operation` | `operation_id`, `from_line?` | yes |
 
@@ -47,7 +49,7 @@ The model writes one fenced block and stops:
 ````
 
 - `v` must be 1. `id` is any short string and is echoed back. Several blocks in one message are handled in order.
-- The person pastes the message into the console. Every relay request needs approval there, whatever other grants exist.
+- The person pastes the message into the console. Every relay request that opens a file or runs something needs approval there, whatever other grants exist.
 
 The console returns text to paste back:
 

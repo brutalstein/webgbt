@@ -1,11 +1,75 @@
 # WebGBT
 
-Let an ordinary web AI chat work with files and commands on your computer, with your approval for each step.
+Let an ordinary web AI chat work with files and commands on your computer, with your approval.
 
-**Status: research and design finished, first version being built.** Nothing here is ready for use yet.
+WebGBT is a small program that runs only on your machine. You open a folder; the chat can look around in it, make edits and run commands, and you see and approve what it asks on a local page. It works with your existing chat subscription. There is no extra chat app, no API key for a model, and no WebGBT server.
 
-- [Research](docs/research/README.md): what the providers allow, and what others have built
-- [Architecture](docs/architecture.md) and [decisions](docs/adr)
-- [Threat model](docs/threat-model.md)
-- [Protocols](docs/protocol.md)
-- [Roadmap](docs/roadmap.md)
+> **Status: early version, 0.1.** The whole path works and is tested with official MCP clients on Windows, macOS and Linux. **It has not yet been run on a real provider's website by its authors**, and approved commands are not sandboxed. Do not rely on it for important work yet.
+
+## Two ways to connect
+
+| | Copy and paste | Direct connection (MCP) |
+| --- | --- | --- |
+| Works with | Any chat, any plan | ChatGPT, Claude, Mistral, within [what each plan allows](docs/compatibility.md) |
+| How it feels | You carry each step by hand | The chat calls tools by itself, you approve |
+| Set-up | None | A key and a tunnel |
+
+On ChatGPT, OpenAI documents reading files for Pro and above, and commands for Business, Enterprise and Edu. Plus is unclear. See [the evidence](docs/research/README.md).
+
+## Try it
+
+You need [Rust](https://rustup.rs). Then:
+
+```
+cargo install --git https://github.com/brutalstein/webgbt webgbt-cli --locked
+webgbt open path/to/your/project
+```
+
+A page opens in your browser. Press **Copy the starting message**, paste it into any AI chat with your question, paste the chat's answer back into the page, approve, and copy the result to the chat.
+
+By default the folder is read-only. To allow edits and commands, each still approved by you:
+
+```
+webgbt open path/to/your/project --write --commands
+```
+
+To connect a chat directly, run `webgbt connect chatgpt` (or `claude`, `mistral`) and follow the steps it prints.
+
+## What the chat can do
+
+| Tool | For |
+| --- | --- |
+| `project_overview` | Find its way in one call, and see the saved plan |
+| `list_dir`, `read_file`, `search` | Look at only what it needs: outlines, line ranges, several files at once |
+| `update_plan` | Keep your request word for word and a checklist outside the chat, with proof for each finished step. A new chat carries on from it, and you can follow the progress on the page |
+| `edit_files` | Make several edits as one change, which you can undo |
+| `run_command` | Run a program. Long ones keep running after the chat's call ends |
+
+## What protects you
+
+- Nothing is open until you open it. Your home folder and whole drives cannot be opened.
+- The first read of a folder asks; edits show their diff; commands show their exact arguments and program file.
+- Files such as `.env` and keys are never opened, and known key formats are removed from everything sent.
+- Approvals happen on a page that neither the chat nor the tunnel can reach.
+- Every decision goes into a log that shows if it was changed: `webgbt verify-log`.
+
+An approved command runs with your own rights, so read it as if you were typing it. The [threat model](docs/threat-model.md) lists what is covered and what is not.
+
+## Read more
+
+- [Research](docs/research/README.md): what providers allow, what others have built, and why there is no page-reading extension
+- [Provider compatibility](docs/compatibility.md)
+- [Architecture](docs/architecture.md), [decisions](docs/adr) and [protocols](docs/protocol.md)
+- [Benchmarks](docs/benchmarks.md) and [roadmap](docs/roadmap.md)
+
+## Development
+
+```
+cargo test --workspace
+cargo build && cd tests/e2e && npm ci --ignore-scripts && npm test
+cargo build --release && node bench/run.mjs
+```
+
+The tests in `tests/e2e` drive the real program with the official MCP clients. They stand in for a chat; a passing run says nothing about a provider's website.
+
+MIT licensed.

@@ -72,6 +72,19 @@ What stays open is an extension that acts **only on a person's click, on text th
 3. **A lane that works on every plan today**, including free ones, without automating anybody's website.
 4. **Handle-based file access** instead of path-string checks, so symlink tricks fail in the operating system layer.
 
+### Finding 5: a normal chat can work like an agent, within limits it does not control
+
+With tools connected, a ChatGPT conversation already calls several tools in one turn. What gets in the way is documented only in part; the rest comes from users' measurements, so treat these as observations and not as rules:
+
+| Limit | Evidence | What WebGBT does |
+| --- | --- | --- |
+| The web client seems to give up on a call after about 60 s and sends it again | [Server log of 187,000 calls](https://community.openai.com/t/web-client-connection-interrupted-with-a-custom-mcp-connector-server-side-evidence-from-187k-tool-calls-follow-up-to-the-closed-topic-1388400/1405722), Sep to Oct 2026 | Answers within 40 s, keeps the work running, never runs a repeat twice |
+| Turns with tools often stop after 23 to 26 minutes, though some ran past 100; support mentioned a ceiling of 64 calls | [User reports](https://community.openai.com/t/chatgpt-web-tool-enabled-turns-regress-to-25-26-min-since-aug-20-work-lacks-custom-mcp/1397358), Aug to Oct 2026 | Several files in one read, several edits in one change, one overview call; the plan lets the next turn continue |
+| Context is finite, and long chats lose their beginning | General property of these models | Byte budgets, outlines, and the user's request saved word for word outside the chat |
+| Thinking models draw on an allowance shared with Codex; plain text on Instant does not | [Help article](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits), Dec 2026 | Nothing: WebGBT is **not** a way round usage limits |
+
+What no local tool can promise: that the model does everything asked, that it notices its own mistakes, or that a turn runs until the work is done. The saved plan makes gaps visible and asks for proof; it does not make them impossible.
+
 ## Reuse decisions
 
 | Need | Chosen | Why |

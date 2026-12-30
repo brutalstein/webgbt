@@ -18,11 +18,11 @@ We do trust: the operating system, the user's own account, and the provider with
 | T2 | `../`, absolute paths, symlinks, junctions | Handle-based access (ADR 5) | `security.rs` |
 | T3 | Secrets inside a granted folder | Names such as `.env`, `*.pem`, `.ssh/` always refused; known key formats removed from all output | `security.rs` |
 | T4 | Injected text makes the model run a command | Commands off by default, each one approved with its full argument list and resolved path; no shell is added | `security.rs` |
-| T5 | Misleading approval text (hidden characters, right-to-left marks) | Control and direction characters are shown as visible codes | `display.rs` |
-| T6 | The file changes between approval and edit | Hash checked again at write; replaced by rename | `security.rs` |
-| T7 | A website calls the local ports (CSRF, DNS rebinding) | Host and Origin checks, keys in headers rather than cookies | `http.rs` |
-| T8 | Someone finds the tunnel address | A 256-bit key is needed; only the MCP port may be tunnelled; approvals are on the other port | `http.rs` |
-| T9 | A connection approves its own request | Connection keys are refused by the console, the console secret is only in memory | `http.rs` |
+| T5 | Misleading approval text (hidden characters, right-to-left marks) | Control and direction characters are shown as visible codes | `display.rs`, `security.rs`, `page.test.mjs` |
+| T6 | The file changes between approval and edit | Hash checked again at write; replaced by rename; undo refuses to overwrite later work | `security.rs` |
+| T7 | A website calls the local ports (CSRF, DNS rebinding) | Host and Origin checks, keys in headers rather than cookies | `gate.test.mjs` |
+| T8 | Someone finds the tunnel address | A 256-bit key is needed; only the MCP port may be tunnelled; approvals are on the other port | `gate.test.mjs` |
+| T9 | A connection approves its own request | Connection keys are refused by the console, the console secret is only in memory | `gate.test.mjs` |
 | T10 | Keys leak through the environment of a command | Environment rebuilt from a short allowlist | `security.rs` |
 | T11 | A retry runs a command twice | ADR 6 | `engine.rs` |
 | T12 | Runaway output or processes | Byte caps, timeouts, process-tree kill, concurrency limits | `security.rs` |
@@ -31,6 +31,8 @@ We do trust: the operating system, the user's own account, and the provider with
 
 ## Known gaps
 
+- **Edits plus tests is code execution.** When both are allowed for a session, the chat can write code and have the test command run it. Do this only in projects where you would run the chat's code anyway.
+- The results of finished operations are kept in memory and are lost when WebGBT stops.
 - **No sandbox.** An approved command has all of the user's rights, including the network and files outside the folder. Approve commands as you would type them.
 - **Redaction is pattern matching.** It misses secrets in unknown formats. It is a second line, not a promise.
 - **The log shows tampering, not deletion of its end.** Someone with write access can cut off the newest entries.
