@@ -7,7 +7,8 @@ Version 1. Changes that break a reader raise the number; new optional fields do 
 Standard [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28). Served through the official Rust SDK, which accepts the stateless 2026-07-28 revision and earlier handshake-based versions.
 
 - `POST /mcp` with `Authorization: Bearer <key>` or `X-WebGBT-Key: <key>`.
-- `webgbt stdio --connection <name>` for local clients and for `tunnel-client --mcp-command`.
+- `webgbt stdio --connection <name>` for local clients.
+- The ChatGPT tunnel uses the HTTP port: WebGBT starts OpenAI's `tunnel-client run` and has it add the key as `X-WebGBT-Key`, which wins over an `Authorization` header that a chat may send along.
 - Only the tools a connection can currently use are listed.
 - `readOnlyHint` is true only for tools that change nothing.
 

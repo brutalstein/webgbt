@@ -20,6 +20,7 @@ use webgbt_protocol::{Reply, ToolCall, ToolSpec};
 
 use crate::console::Console;
 use crate::mcp::{ConnectionName, McpServer};
+use crate::tunnel::TunnelControl;
 
 pub struct Running {
     pub engine: Engine,
@@ -59,7 +60,8 @@ pub async fn start(paths: &Paths) -> Result<Running, String> {
     let mcp_address = mcp_listener.local_addr().map_err(|e| e.to_string())?;
 
     let engine = Engine::new(webgbt_tools::registry(), config, Some(paths.config()), paths.state(), Audit::open(&paths.audit())?);
-    let console = Arc::new(Console::new(engine.clone(), console_address.port()));
+    let tunnel = Arc::new(TunnelControl::new(engine.clone(), paths.clone()));
+    let console = Arc::new(Console::new(engine.clone(), tunnel.clone(), console_address.port()));
     let stop = CancellationToken::new();
     let serve = |listener: TcpListener, router: Router| {
         let stop = stop.clone();
@@ -70,6 +72,7 @@ pub async fn start(paths: &Paths) -> Result<Running, String> {
     let tasks = vec![
         serve(console_listener, crate::console::router(console.clone())),
         serve(mcp_listener, mcp_router(engine.clone(), stop.clone())),
+        tokio::spawn(tunnel.run(mcp_address.port(), stop.clone())),
     ];
     Ok(Running { engine, console, console_address, mcp_address, stop, tasks })
 }
@@ -133,7 +136,8 @@ fn presented_key(headers: &HeaderMap) -> Option<&str> {
         let (scheme, key) = v.split_once(' ')?;
         scheme.eq_ignore_ascii_case("bearer").then_some(key.trim())
     });
-    bearer.or_else(|| headers.get("x-webgbt-key").and_then(|v| v.to_str().ok()).map(str::trim))
+    // A tunnel adds its own header and may pass on an Authorization of the chat, which says nothing here.
+    headers.get("x-webgbt-key").and_then(|v| v.to_str().ok()).map(str::trim).or(bearer)
 }
 
 /// Protects against DNS rebinding: a foreign name that points at this computer.

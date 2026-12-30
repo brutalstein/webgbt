@@ -45,6 +45,9 @@ jobs:
       - run: python scripts/gen_compatibility.py --check
       - run: cargo clippy --workspace --all-targets --locked
       - run: cargo test --workspace --locked
+      # Downloads OpenAI's tunnel-client and compares it with the pinned hash. Does not run it.
+      - run: cargo test -p webgbt-gateway --locked -- --ignored
+        if: matrix.os != 'macos-latest'
       - run: cargo build --locked
       - run: npm ci --ignore-scripts
         working-directory: tests/e2e

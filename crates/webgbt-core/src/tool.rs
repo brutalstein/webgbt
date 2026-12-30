@@ -38,13 +38,20 @@ pub enum Capability {
         cwd: String,
         argv: Vec<String>,
     },
+    /// Only ever granted by a person, never asked for by a tool.
+    AnyCommand {
+        root: String,
+    },
 }
 
 impl Capability {
     pub fn root(&self) -> Option<&str> {
         match self {
             Capability::ListRoots => None,
-            Capability::Read { root } | Capability::Write { root, .. } | Capability::Command { root, .. } => Some(root),
+            Capability::Read { root }
+            | Capability::Write { root, .. }
+            | Capability::Command { root, .. }
+            | Capability::AnyCommand { root } => Some(root),
         }
     }
 
@@ -54,6 +61,7 @@ impl Capability {
             Capability::Read { .. } => "read",
             Capability::Write { .. } => "write",
             Capability::Command { .. } => "command",
+            Capability::AnyCommand { .. } => "any_command",
         }
     }
 }

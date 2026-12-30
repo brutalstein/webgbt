@@ -22,6 +22,8 @@ We do trust: the operating system, the user's own account, and the provider with
 | T6 | The file changes between approval and edit | Hash checked again at write; replaced by rename; undo refuses to overwrite later work | `security.rs` |
 | T7 | A website calls the local ports (CSRF, DNS rebinding) | Host and Origin checks, keys in headers rather than cookies | `gate.test.mjs` |
 | T8 | Someone finds the tunnel address | A 256-bit key is needed; only the MCP port may be tunnelled; approvals are on the other port | `gate.test.mjs` |
+| T15 | The tunnel program is replaced on its way here | Fixed version, SHA-256 in our source, refused on any difference; the user's own installation is used where there is one | `tunnel.rs` |
+| T16 | The OpenAI key leaks | It may only use tunnels; private file; passed in the environment, never on a command line; removed on disconnect | `tunnel.test.mjs` |
 | T9 | A connection approves its own request | Connection keys are refused by the console, the console secret is only in memory | `gate.test.mjs` |
 | T10 | Keys leak through the environment of a command | Environment rebuilt from a short allowlist | `security.rs` |
 | T11 | A retry runs a command twice | ADR 6 | `engine.rs` |
@@ -32,6 +34,8 @@ We do trust: the operating system, the user's own account, and the provider with
 ## Known gaps
 
 - **Edits plus tests is code execution.** When both are allowed for a session, the chat can write code and have the test command run it. Do this only in projects where you would run the chat's code anyway.
+- **"Allow every command in this folder" removes the last check.** It is offered on the card of a command, holds until WebGBT stops, and covers one connection and one folder. Injected text could then run programs. Files outside the folder are in reach of any program.
+- **Everyone who may use the plugin in the ChatGPT workspace can send requests.** They wait for approval on this computer, but a session permission does not tell people apart. Do not share the plugin with the workspace.
 - **The plan is a memory, and a memory can be poisoned.** Text in a file could talk a chat into saving a misleading note, which the next chat reads. The plan is shown on the console for that reason.
 - The results of finished operations are kept in memory and are lost when WebGBT stops.
 - **No sandbox.** An approved command has all of the user's rights, including the network and files outside the folder. Approve commands as you would type them.

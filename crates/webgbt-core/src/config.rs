@@ -15,6 +15,9 @@ pub struct Config {
     pub server: Server,
     #[serde(default)]
     pub limits: Limits,
+    /// OpenAI's Secure MCP Tunnel, which connects ChatGPT without opening a port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel: Option<Tunnel>,
     #[serde(default)]
     pub roots: Vec<Root>,
     #[serde(default)]
@@ -44,6 +47,15 @@ pub struct Limits {
     pub concurrent_commands: usize,
     /// Extra environment variables that commands may see, by name.
     pub env_pass: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tunnel {
+    pub id: String,
+    /// Use this tunnel-client instead of the one WebGBT downloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<PathBuf>,
 }
 
 /// A folder the user opened.
@@ -91,7 +103,7 @@ impl Default for Limits {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { version: 1, server: Server::default(), limits: Limits::default(), roots: Vec::new(), connections: Vec::new() }
+        Self { version: 1, server: Server::default(), limits: Limits::default(), tunnel: None, roots: Vec::new(), connections: Vec::new() }
     }
 }
 
@@ -115,6 +127,9 @@ impl Config {
         }
         if self.server.console_port == self.server.mcp_port && self.server.mcp_port != 0 {
             return Err("console_port and mcp_port must differ: only the MCP port may be tunnelled".into());
+        }
+        if let Some(tunnel) = &self.tunnel {
+            valid_tunnel_id(&tunnel.id)?;
         }
         for (index, root) in self.roots.iter().enumerate() {
             valid_name(&root.name)?;
@@ -146,6 +161,27 @@ impl Config {
         }
         found
     }
+}
+
+impl Config {
+    /// Give a chat a new key. The key goes to a private file and only its hash into the settings.
+    pub fn issue_key(&mut self, paths: &Paths, name: &str) -> Result<String, String> {
+        let key = format!("wgbt_{}", crate::random_hex(32));
+        write_private(&paths.key(name), key.as_bytes()).map_err(|e| format!("Cannot save the key: {e}"))?;
+        self.connections.retain(|c| c.name != name);
+        self.connections.push(Connection { name: name.into(), provider: name.into(), key_sha256: crate::sha256_hex(key.as_bytes()) });
+        Ok(key)
+    }
+}
+
+/// `tunnel_<32>` or `tunnel_<namespace of 4>_<32>`, as OpenAI documents it.
+pub fn valid_tunnel_id(id: &str) -> Result<(), String> {
+    let plain = |part: &str, length: usize| part.len() == length && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let ok = id.strip_prefix("tunnel_").is_some_and(|rest| match rest.split_once('_') {
+        Some((namespace, rest)) => plain(namespace, 4) && plain(rest, 32),
+        None => plain(rest, 32),
+    });
+    if ok { Ok(()) } else { Err("This is not a tunnel ID. It starts with tunnel_ and is followed by 32 letters and digits.".into()) }
 }
 
 pub fn valid_name(name: &str) -> Result<(), String> {
@@ -195,6 +231,14 @@ impl Paths {
     /// Plans and the copies that make edits undoable.
     pub fn state(&self) -> PathBuf {
         self.home.join("state")
+    }
+    /// The OpenAI key that may only use tunnels. Readable by the user only.
+    pub fn tunnel_key(&self) -> PathBuf {
+        self.home.join("openai-tunnel.key")
+    }
+    /// Programs that WebGBT downloaded with the user's agreement.
+    pub fn programs(&self) -> PathBuf {
+        self.home.join("programs")
     }
     /// Raw key of a connection, for the stdio bridge. Readable by the user only.
     pub fn key(&self, connection: &str) -> PathBuf {
@@ -253,6 +297,16 @@ mod tests {
         assert!(check(base.path()).is_err());
         assert!(check(&private).is_err());
         assert!(check(Path::new(if cfg!(windows) { "C:\\" } else { "/" })).is_err());
+    }
+
+    #[test]
+    fn tunnel_ids_have_a_fixed_form() {
+        let tail = "0123456789abcdef0123456789abcdef";
+        assert!(valid_tunnel_id(&format!("tunnel_{tail}")).is_ok());
+        assert!(valid_tunnel_id(&format!("tunnel_us01_{tail}")).is_ok());
+        for bad in [tail.to_string(), "tunnel_".into(), format!("tunnel_{tail}0"), format!("tunnel_{tail} --x"), format!("sk-{tail}")] {
+            assert!(valid_tunnel_id(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -39,6 +39,13 @@ So: **reading a local file from ordinary ChatGPT Chat is documented on Pro and a
 
 Some tools could be made to "work" on read-only plans by labelling a command tool as read-only. WebGBT never does this. Annotations are the provider's and the user's safety signal, and lying in them would bypass a plan restriction. A test enforces it.
 
+#### ChatGPT tunnel
+
+- On **Business** only admins and owners can create an MCP plugin. The person also needs *Tunnels: Read + Manage* (to create the tunnel) and *Read + Use* (to run it) in the OpenAI Platform organisation ([help](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), [tunnel guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)).
+- The tunnel must be linked to the ChatGPT **workspace ID**, or ChatGPT does not list it. Workspace settings, General shows that ID ([help, written for Enterprise](https://help.openai.com/en/articles/8411955-managing-workspace-settings-in-chatgpt)).
+- Between June and August 2026 Business users reported that this link could not be made (`tunnel_principal_association_unverified`). OpenAI said on 2026-08-05 that a fix was rolled out: sign in with one account that manages tunnels in the organisation **and** administers the workspace, then create or update the tunnel again ([forum](https://community.openai.com/t/unable-to-create-secure-mcp-tunnel-tenant-context-missing-fallback-missing-entry/1382009?page=2)). We have not seen it confirmed for every account. Only OpenAI's support can help when it still fails.
+- A new tunnel needs about 30 seconds, and a new role up to 30 minutes, before it works ([client docs](https://github.com/openai/tunnel-client/blob/master/docs/permissions.md)).
+
 ### Finding 3: an automatic page-driving extension conflicts with provider terms
 
 | Provider | Relevant term |

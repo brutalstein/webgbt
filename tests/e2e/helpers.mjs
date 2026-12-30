@@ -1,7 +1,7 @@
 // Drives the real `webgbt` program from outside: its command line, its console
 // API and its MCP ports. Nothing in WebGBT is replaced.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -96,3 +96,18 @@ export async function start({ write = true, commands = true, connections = ["gen
 }
 
 export const textOf = (result) => result.content.map((c) => c.text).join("\n");
+
+export const TUNNEL = "tunnel_0123456789abcdef0123456789abcdef";
+
+/** Point WebGBT at the stand-in, as a user can with their own tunnel-client. */
+export function useFakeTunnel(home) {
+  const script = join(home, "fake.mjs");
+  copyFileSync(join(here, "fake-tunnel-client.mjs"), script);
+  chmodSync(script, 0o755);
+  let program = script;
+  if (process.platform === "win32") {
+    program = join(home, "fake.cmd");
+    writeFileSync(program, `@"${process.execPath}" "${script}" %*\r\n`);
+  }
+  appendFileSync(join(home, "config.toml"), `\n[tunnel]\nid = "${TUNNEL}"\nprogram = '${program}'\n`);
+}

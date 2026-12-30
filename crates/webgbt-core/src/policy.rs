@@ -19,6 +19,8 @@ pub enum Decision {
     Once,
     /// Also allow the same capability for this connection until WebGBT stops.
     Session,
+    /// For a command: allow every command in that folder until WebGBT stops.
+    AllCommands,
     Deny,
 }
 
@@ -28,6 +30,16 @@ pub struct Grant {
     pub id: String,
     pub connection: String,
     pub capability: Capability,
+}
+
+impl Grant {
+    pub fn covers(&self, connection: &str, capability: &Capability) -> bool {
+        let same = match (&self.capability, capability) {
+            (Capability::AnyCommand { root }, Capability::Command { root: asked, .. }) => root == asked,
+            (granted, asked) => can_grant(asked) && granted == asked,
+        };
+        self.connection == connection && same
+    }
 }
 
 /// Edits can be allowed for a session because each one can be undone. Files that
@@ -48,7 +60,7 @@ pub fn evaluate(config: &Config, grants: &[Grant], connection: &str, capability:
                     "The folder '{name}' is read-only. Its owner can change that with `webgbt folder add {name} <path> --write`."
                 ));
             }
-            Capability::Command { .. } if !root.commands => {
+            Capability::Command { .. } | Capability::AnyCommand { .. } if !root.commands => {
                 return Verdict::Deny(format!("Commands are switched off for the folder '{name}'."));
             }
             _ => {}
@@ -60,7 +72,7 @@ pub fn evaluate(config: &Config, grants: &[Grant], connection: &str, capability:
     if always_ask {
         return Verdict::Ask;
     }
-    let granted = can_grant(capability) && grants.iter().any(|grant| grant.connection == connection && grant.capability == *capability);
+    let granted = grants.iter().any(|grant| grant.covers(connection, capability));
     if granted { Verdict::Allow } else { Verdict::Ask }
 }
 
@@ -112,6 +124,19 @@ mod tests {
         assert_eq!(evaluate(&config, &grants, "a", &command("status"), false), Verdict::Allow);
         assert_eq!(evaluate(&config, &grants, "a", &command("push"), false), Verdict::Ask);
         assert_eq!(evaluate(&config, &grants, "a", &read(), true), Verdict::Ask);
+    }
+
+    #[test]
+    fn a_grant_for_all_commands_stays_in_its_folder_and_connection() {
+        let mut config = config(false, true);
+        config.roots.push(Root { name: "other".into(), path: "/other".into(), write: false, commands: true });
+        let grants = [grant("a", Capability::AnyCommand { root: "demo".into() })];
+        let elsewhere = Capability::Command { root: "other".into(), cwd: "other".into(), argv: vec!["git".into()] };
+        assert_eq!(evaluate(&config, &grants, "a", &command("push"), false), Verdict::Allow);
+        assert_eq!(evaluate(&config, &grants, "b", &command("push"), false), Verdict::Ask);
+        assert_eq!(evaluate(&config, &grants, "a", &elsewhere, false), Verdict::Ask);
+        assert_eq!(evaluate(&config, &grants, "a", &read(), false), Verdict::Ask);
+        assert_eq!(evaluate(&config, &grants, "a", &command("push"), true), Verdict::Ask);
     }
 
     #[test]

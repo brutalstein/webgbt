@@ -4,8 +4,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use serde::Deserialize;
-use webgbt_core::config::{Connection, Root, check_root, valid_name, write_private};
-use webgbt_core::{Config, Paths, audit, random_hex, sha256_hex};
+use webgbt_core::config::{Root, check_root, valid_name};
+use webgbt_core::{Config, Paths, audit};
 use webgbt_gateway::remote::{Remote, run_stdio};
 
 #[derive(Parser)]
@@ -268,10 +268,7 @@ fn connect(paths: &Paths, id: &str, renew: bool) -> Result<(), String> {
     let mut config = load(paths)?;
     let known = config.connections.iter().any(|c| c.name == id);
     if !known || renew {
-        let key = format!("wgbt_{}", random_hex(32));
-        config.connections.retain(|c| c.name != id);
-        config.connections.push(Connection { name: id.clone(), provider: id.clone(), key_sha256: sha256_hex(key.as_bytes()) });
-        write_private(&paths.key(&id), key.as_bytes()).map_err(|e| e.to_string())?;
+        let key = config.issue_key(paths, &id)?;
         config.save(&paths.config())?;
         if id != "chatgpt" {
             println!("Key (treat it like a password): {key}\n");

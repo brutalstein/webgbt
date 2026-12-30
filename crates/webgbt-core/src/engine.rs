@@ -176,6 +176,11 @@ impl Engine {
         self.inner.revision.subscribe()
     }
 
+    /// Tell the console that something outside the engine changed.
+    pub fn touch(&self) {
+        self.inner.changed();
+    }
+
     pub fn state(&self) -> &std::path::Path {
         &self.inner.state
     }
@@ -339,17 +344,17 @@ impl Engine {
 
     pub fn decide(&self, id: &str, decision: Decision) -> Result<(), String> {
         let operation = self.find(id).ok_or("This request is gone.")?;
-        if decision == Decision::Session && !operation.can_allow_session() {
+        let grant = operation.grant(decision);
+        if matches!(decision, Decision::Session | Decision::AllCommands) && grant.is_none() {
             return Err("This kind of request is approved one at a time.".into());
         }
         let sender = lock(&operation.decision).take().ok_or("This request was already answered or has expired.")?;
         sender.send(decision).map_err(|_| "This request has expired.".to_string())?;
-        if decision == Decision::Session {
-            // Requests already waiting for the very same permission need no second answer.
+        if let Some(grant) = grant {
+            // Requests already waiting for the same permission need no second answer.
             for other in lock(&self.inner.operations).iter() {
-                if other.connection == operation.connection
-                    && !other.always_ask
-                    && other.plan.capability == operation.plan.capability
+                if !other.always_ask
+                    && grant.covers(&other.connection, &other.plan.capability)
                     && let Some(sender) = lock(&other.decision).take()
                 {
                     let _ = sender.send(Decision::Once);
@@ -376,6 +381,7 @@ impl Engine {
                     Capability::Command { cwd, argv, .. } => {
                         format!("run {} in {cwd}", argv.iter().map(|a| display::argument(a)).collect::<Vec<_>>().join(" "))
                     }
+                    Capability::AnyCommand { root } => format!("run any command in {root}"),
                     other => other.kind().to_string(),
                 },
             })
@@ -480,12 +486,8 @@ async fn approve(
     if engine.paused() {
         return Err(Phase::ended(Status::Cancelled, "WebGBT was paused. Nothing was run."));
     }
-    if decision == Decision::Session {
-        lock(&engine.inner.grants).push(Grant {
-            id: random_hex(8),
-            connection: operation.connection.clone(),
-            capability: operation.plan.capability.clone(),
-        });
+    if let Some(grant) = operation.grant(decision) {
+        lock(&engine.inner.grants).push(grant);
     }
     operation.phase.send_modify(|phase| phase.status = Status::Running);
     engine.inner.changed();
@@ -560,6 +562,16 @@ impl Operation {
 
     fn can_allow_session(&self) -> bool {
         !self.always_ask && can_grant(&self.plan.capability)
+    }
+
+    /// The lasting permission that an answer gives, if any.
+    fn grant(&self, decision: Decision) -> Option<Grant> {
+        let capability = match (decision, &self.plan.capability) {
+            (Decision::Session, capability) => capability.clone(),
+            (Decision::AllCommands, Capability::Command { root, .. }) => Capability::AnyCommand { root: root.clone() },
+            _ => return None,
+        };
+        self.can_allow_session().then(|| Grant { id: random_hex(8), connection: self.connection.clone(), capability })
     }
 
     fn view(&self) -> OperationView {

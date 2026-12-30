@@ -23,6 +23,9 @@ rmcp = { version = "3.17", default-features = false, features = ["server", "tran
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
+process-wrap = { version = "11", features = ["tokio1"] }
+which = "8"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile = "3"

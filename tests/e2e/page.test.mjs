@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { JSDOM } from "jsdom";
-import { start } from "./helpers.mjs";
+import { start, TUNNEL, useFakeTunnel } from "./helpers.mjs";
 
 const web = join(import.meta.dirname, "../../crates/webgbt-gateway/web");
 
@@ -37,6 +37,7 @@ describe("the console page", () => {
   let w, page;
   before(async () => {
     w = await start({ connections: [] });
+    useFakeTunnel(w.home);
     page = await openPage(await w.nextLink());
   });
   after(async () => { page.close(); await w.stop(); });
@@ -65,6 +66,24 @@ describe("the console page", () => {
     (await page.buttonNamed("Allow once")).click();
     (await page.buttonNamed("Undo")).click();
     await page.find("the old text", () => readFileSync(join(w.project, "notes.txt"), "utf8").includes("Second line."));
+  });
+
+  test("ChatGPT is connected from the page, and the form survives a refresh while typing", async () => {
+    const id = await page.find("the form", () => page.document.getElementById("tunnelId"));
+    id.value = TUNNEL;
+    await w.api("/api/pause", { paused: true });
+    await w.api("/api/pause", { paused: false });
+    await page.find("the refresh", () => page.document.getElementById("state").textContent.startsWith("Ready"));
+    assert.equal(page.document.getElementById("tunnelId"), id);
+    (await page.buttonNamed("Connect")).click();
+    await page.find("the problem", () => page.document.querySelector("#chatgpt .problem").textContent.includes("key is missing"));
+    page.document.getElementById("tunnelKey").value = "sk-good";
+    (await page.buttonNamed("Connect")).click();
+    await page.find("the open tunnel", () => page.document.querySelector("#chatgpt .ok"));
+    assert.ok(page.document.querySelector("#chatgpt").textContent.includes("No authentication"));
+    for (const link of page.document.querySelectorAll("#chatgpt a")) assert.match(link.href, /^https:\/\/(platform\.openai\.com|chatgpt\.com)\//);
+    (await page.buttonNamed("Disconnect")).click();
+    await page.find("the form again", () => page.document.querySelector("#chatgpt .hint"));
   });
 
   test("a command shows its warning, and declining it runs nothing", async () => {

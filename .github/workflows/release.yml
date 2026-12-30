@@ -1,0 +1,62 @@
+name: Release
+
+# A tag publishes. A run by hand only builds, so that a release can be tried first.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: windows-latest, target: aarch64-pc-windows-msvc }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # The Windows program must not need a Visual C++ runtime.
+      RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - run: cargo build --release --locked -p webgbt-cli --target ${{ matrix.target }}
+      - name: Pack
+        run: |
+          mkdir out && cd out
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp ../target/${{ matrix.target }}/release/webgbt.exe ../LICENSE .
+            7z a webgbt-${{ matrix.target }}.zip webgbt.exe LICENSE
+          else
+            cp ../target/${{ matrix.target }}/release/webgbt ../LICENSE .
+            tar -czf webgbt-${{ matrix.target }}.tar.gz webgbt LICENSE
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webgbt-${{ matrix.target }}
+          path: out/webgbt-*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: sha256sum webgbt-* > SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes webgbt-* SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}

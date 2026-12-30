@@ -3,7 +3,7 @@
 WebGBT is one local daemon. Every way a chat can reach it (a *lane*) ends in the same engine, so permissions, approvals, limits and logging cannot differ between lanes.
 
 ```
- ChatGPT ── OpenAI tunnel ── tunnel-client ── webgbt stdio ─┐
+ ChatGPT ── OpenAI tunnel ── tunnel-client ─────── /mcp ────┐
  Claude, Mistral ── HTTPS tunnel ───────────── /mcp ────────┤   gateway (lanes)
  any chat ── you, copy and paste ── console ── relay ───────┘
                                                             │

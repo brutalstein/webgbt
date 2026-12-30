@@ -12,7 +12,7 @@ WebGBT is a small program that runs only on your machine. You open a folder; the
 | --- | --- | --- |
 | Works with | Any chat, any plan | ChatGPT, Claude, Mistral, within [what each plan allows](docs/compatibility.md) |
 | How it feels | You carry each step by hand | The chat calls tools by itself, you approve |
-| Set-up | None | A key and a tunnel |
+| Set-up | None | Once: a tunnel and a key |
 
 On ChatGPT, OpenAI documents reading files for Pro and above, and commands for Business, Enterprise and Edu. Plus is unclear. See [the evidence](docs/research/README.md).
 
@@ -25,15 +25,23 @@ cargo install --git https://github.com/brutalstein/webgbt webgbt-cli --locked
 webgbt open path/to/your/project
 ```
 
-A page opens in your browser. Press **Copy the starting message**, paste it into any AI chat with your question, paste the chat's answer back into the page, approve, and copy the result to the chat.
+A page opens in your browser. By default the folder is read-only. To allow edits and commands, each still approved by you, add `--write --commands`.
 
-By default the folder is read-only. To allow edits and commands, each still approved by you:
+### ChatGPT Business, Enterprise and Edu: connect directly
 
-```
-webgbt open path/to/your/project --write --commands
-```
+Do this once. You need to be an admin or owner of the ChatGPT workspace.
 
-To connect a chat directly, run `webgbt connect chatgpt` (or `claude`, `mistral`) and follow the steps it prints.
+1. On the page, follow **Connect ChatGPT**: create a tunnel and a restricted key on OpenAI's site, paste both, press **Connect**. WebGBT then fetches OpenAI's own [`tunnel-client`](https://github.com/openai/tunnel-client), checks that it is the published file, and keeps it running.
+2. In ChatGPT open **Plugins**, press **+**, **Add custom MCP server**, choose **Connection: Tunnel** and your tunnel, **No authentication**, and **Create as a plugin**. Install it.
+3. Start a new chat, type `@`, choose WebGBT, and say what you want.
+
+From then on `webgbt open <folder>` is all you need. No port is opened on your computer: the tunnel is an outgoing connection, only your workspace can use it, and approvals stay on your page. If OpenAI says that it cannot verify the link between workspace and organisation, that is on their side; [what is known about it](docs/research/README.md#chatgpt-tunnel).
+
+### Any other chat or plan: copy and paste
+
+Press **Copy the starting message**, paste it into any AI chat with your question, paste the chat's answer back into the page, approve, and copy the result to the chat.
+
+For Claude and Mistral, run `webgbt connect claude` (or `mistral`) and follow the steps it prints.
 
 ## What the chat can do
 

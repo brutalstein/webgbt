@@ -18,6 +18,7 @@ use webgbt_core::{Engine, SubmitOptions, constant_time_eq, random_hex};
 use webgbt_protocol::{Reply, relay};
 
 use crate::serve::{host_allowed, plain};
+use crate::tunnel::TunnelControl;
 
 const CODE_LIFETIME: Duration = Duration::from_secs(120);
 const RELAY: &str = "relay";
@@ -25,6 +26,7 @@ const SHOWN_OPERATIONS: usize = 60;
 
 pub struct Console {
     engine: Engine,
+    tunnel: Arc<TunnelControl>,
     port: u16,
     codes: Mutex<Vec<(String, Instant)>>,
     /// Secrets of open pages. Only ever in memory: a file could be read by a tool.
@@ -34,8 +36,8 @@ pub struct Console {
 type Shared = State<Arc<Console>>;
 
 impl Console {
-    pub fn new(engine: Engine, port: u16) -> Self {
-        Self { engine, port, codes: Mutex::default(), sessions: Mutex::default() }
+    pub fn new(engine: Engine, tunnel: Arc<TunnelControl>, port: u16) -> Self {
+        Self { engine, tunnel, port, codes: Mutex::default(), sessions: Mutex::default() }
     }
 
     /// A code that opens the console once, within two minutes.
@@ -69,6 +71,7 @@ pub fn router(console: Arc<Console>) -> Router {
         .route("/api/revoke", post(revoke))
         .route("/api/pause", post(pause))
         .route("/api/undo", post(undo))
+        .route("/api/tunnel", post(tunnel))
         .route("/api/primer", get(primer))
         .route("/api/relay", post(relay_submit))
         .route("/api/result", post(relay_result))
@@ -151,6 +154,7 @@ async fn state(State(console): Shared, Query(query): Query<Since>) -> Json<Value
         "paused": console.engine.paused(),
         "operations": operations,
         "grants": console.engine.grants(),
+        "tunnel": console.tunnel.view(),
         "undoable": webgbt_tools::edit::undoable(console.engine.state()),
         "plans": config.roots.iter().filter_map(|r| Some(json!({ "folder": r.name, "plan": webgbt_tools::plan::load(console.engine.state(), &r.name)? }))).collect::<Vec<_>>(),
         "folders": config.roots.iter().map(|r| json!({ "name": r.name, "path": r.path, "write": r.write, "commands": r.commands })).collect::<Vec<_>>(),
@@ -203,6 +207,21 @@ struct Pause {
 async fn pause(State(console): Shared, Json(body): Json<Pause>) -> Response {
     console.engine.set_paused(body.paused);
     answer(Ok(()))
+}
+
+/// Without an id the tunnel is closed and its key deleted.
+#[derive(Deserialize)]
+struct TunnelSettings {
+    id: Option<String>,
+    #[serde(default)]
+    key: String,
+}
+
+async fn tunnel(State(console): Shared, Json(body): Json<TunnelSettings>) -> Response {
+    answer(match body.id {
+        Some(id) => console.tunnel.connect(&id, &body.key),
+        None => console.tunnel.disconnect(),
+    })
 }
 
 async fn primer(State(console): Shared) -> Json<Value> {

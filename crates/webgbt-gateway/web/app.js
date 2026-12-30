@@ -15,6 +15,22 @@ const WORDS = {
     sessionWrite: "Allow all edits in this folder until I close WebGBT", sessionCommand: "Allow exactly this command until I close WebGBT",
     sessionCommandNote: "Commands such as tests also run code that the chat has just written.",
     from: "from", noFolders: "No folder is opened yet.", readOnly: "read only", canEdit: "edits", canRun: "commands", revoke: "Take back", undo: "Undo", cancel: "Stop",
+    allCommands: "Allow every command in this folder until I close WebGBT",
+    allCommandsNote: "Every command then runs with your own rights, without asking. Choose this only for a project you trust.",
+    notify: "Notify me", notifyTitle: "WebGBT needs your answer",
+    connectChatgpt: "Connect ChatGPT",
+    chatgptHint: "Do this once. After that, ChatGPT uses your folders directly, through OpenAI's own tunnel. No port is opened on this computer.",
+    openTunnels: "Open the tunnels page", tunnelStep: "Press Create tunnel and name it WebGBT. Under Workspace IDs, add your ChatGPT workspace (its ID is in ChatGPT under Workspace settings, General). Paste the new tunnel's ID here:",
+    openKeys: "Open the API keys page", keyStep: "Create a key of the type Restricted, with only Tunnels: Read and Use. Paste it here:",
+    tunnelId: "Tunnel ID", tunnelKey: "OpenAI key",
+    connect: "Connect", connectNote: "To do this, WebGBT downloads OpenAI's tunnel-client (about 10 MB), checks that it is the published file, and runs it. The key stays on this computer. What you allow is sent to ChatGPT.",
+    tunnelDownloading: "Getting OpenAI's tunnel-client…", tunnelStarting: "Connecting to OpenAI…", tunnelConnected: "The tunnel to ChatGPT is open.",
+    refused401: "OpenAI does not accept this key. Create a new one.", refused403: "This key may not use the tunnel. It needs Tunnels: Read and Use, in the same organization as the tunnel.",
+    refused404: "OpenAI does not know this tunnel. Check its ID and organization.", tunnelRetry: "It is tried again by itself.",
+    addPlugin: "Add WebGBT to ChatGPT, once", openPlugins: "Open ChatGPT's plugins page",
+    plugin1: "Press +, then Add custom MCP server. Name it WebGBT.", plugin2: "Connection: Tunnel. Choose your tunnel, or paste its ID.",
+    plugin3: "Authentication: No authentication. The key of this computer already protects it.", plugin4: "Tick the risk notice, press Create as a plugin, then install it.",
+    plugin5: "In a new chat, type @ and choose WebGBT, then write what you want.", copyId: "Copy the tunnel ID", disconnect: "Disconnect", change: "Change the tunnel or key",
     folders: "Folders", grants: "Allowed for now", open: "open", of: "of", undoFailed: "Not undone: ",
     awaiting_approval: "waiting", running: "running", ok: "done", error: "failed", denied: "declined", cancelled: "stopped", expired: "expired",
   },
@@ -30,6 +46,22 @@ const WORDS = {
     sessionWrite: "WebGBT kapanana kadar bu klasördeki düzenlemelere izin ver", sessionCommand: "WebGBT kapanana kadar tam olarak bu komuta izin ver",
     sessionCommandNote: "Test gibi komutlar, sohbetin az önce yazdığı kodu da çalıştırır.",
     from: "isteyen:", noFolders: "Henüz açılmış bir klasör yok.", readOnly: "yalnızca okuma", canEdit: "düzenleme", canRun: "komut", revoke: "Geri al", undo: "Geri al", cancel: "Durdur",
+    allCommands: "WebGBT kapanana kadar bu klasördeki her komuta izin ver",
+    allCommandsNote: "Bundan sonra her komut sormadan, senin yetkilerinle çalışır. Yalnızca güvendiğin bir projede seç.",
+    notify: "Bana bildir", notifyTitle: "WebGBT cevabını bekliyor",
+    connectChatgpt: "ChatGPT'yi bağla",
+    chatgptHint: "Bunu bir kez yaparsın. Sonra ChatGPT klasörlerini doğrudan, OpenAI'ın kendi tüneli üzerinden kullanır. Bu bilgisayarda dışarıya kapı açılmaz.",
+    openTunnels: "Tünel sayfasını aç", tunnelStep: "Create tunnel'a bas ve adına WebGBT yaz. Workspace IDs alanına ChatGPT çalışma alanını ekle (kimliği ChatGPT'de Workspace settings, General altında). Oluşan tünelin kimliğini buraya yapıştır:",
+    openKeys: "API anahtarları sayfasını aç", keyStep: "Türü Restricted olan bir anahtar oluştur ve yalnızca Tunnels: Read ve Use izinlerini ver. Buraya yapıştır:",
+    tunnelId: "Tünel kimliği", tunnelKey: "OpenAI anahtarı",
+    connect: "Bağlan", connectNote: "WebGBT bunun için OpenAI'ın tunnel-client programını indirir (yaklaşık 10 MB), yayımlanan dosya olduğunu denetler ve çalıştırır. Anahtar bu bilgisayarda kalır. İzin verdiğin içerik ChatGPT'ye gider.",
+    tunnelDownloading: "OpenAI'ın tunnel-client programı alınıyor…", tunnelStarting: "OpenAI'a bağlanıyor…", tunnelConnected: "ChatGPT tüneli açık.",
+    refused401: "OpenAI bu anahtarı kabul etmiyor. Yeni bir anahtar oluştur.", refused403: "Bu anahtar tüneli kullanamıyor. Tünelle aynı kuruluşta, Tunnels: Read ve Use izinleri gerekiyor.",
+    refused404: "OpenAI bu tüneli tanımıyor. Kimliğini ve kuruluşunu kontrol et.", tunnelRetry: "Kendiliğinden yeniden deneniyor.",
+    addPlugin: "WebGBT'yi ChatGPT'ye bir kez ekle", openPlugins: "ChatGPT eklentiler sayfasını aç",
+    plugin1: "+ düğmesine, sonra Add custom MCP server'a bas. Adına WebGBT yaz.", plugin2: "Connection: Tunnel. Tünelini seç ya da kimliğini yapıştır.",
+    plugin3: "Authentication: No authentication. Bağlantıyı bu bilgisayarın anahtarı zaten koruyor.", plugin4: "Risk uyarısını işaretle, Create as a plugin'e bas, sonra eklentiyi yükle.",
+    plugin5: "Yeni bir sohbette @ yazıp WebGBT'yi seç ve ne istediğini yaz.", copyId: "Tünel kimliğini kopyala", disconnect: "Bağlantıyı kes", change: "Tüneli veya anahtarı değiştir",
     folders: "Klasörler", grants: "Şimdilik izin verilenler", open: "açık", of: "/", undoFailed: "Geri alınamadı: ",
     awaiting_approval: "bekliyor", running: "çalışıyor", ok: "bitti", error: "hata", denied: "reddedildi", cancelled: "durduruldu", expired: "süresi doldu",
   },
@@ -114,8 +146,22 @@ function requestCard(op) {
     row.append(button(t(words), () => decide(op.id, "session")));
   }
   card.append(row);
-  if (op.can_allow_session && op.capability === "command") card.append(make("p", { kind: "quiet", text: t("sessionCommandNote") }));
+  if (op.can_allow_session && op.capability === "command") {
+    card.append(make("p", { kind: "quiet", text: t("sessionCommandNote") }));
+    card.append(make("div", { kind: "row" }, button(t("allCommands"), () => decide(op.id, "all_commands"))), make("p", { kind: "quiet", text: t("allCommandsNote") }));
+  }
   return card;
+}
+
+/** The person is usually looking at the chat, not at this page. */
+function tell(op) {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted" || !document.hidden) return;
+  const note = new Notification(t("notifyTitle"), { body: op.summary, tag: op.id });
+  note.onclick = () => { window.focus(); note.close(); };
+}
+
+function offerNotifications() {
+  $("notify").hidden = typeof Notification === "undefined" || Notification.permission !== "default";
 }
 
 function showWaiting(operations) {
@@ -126,6 +172,7 @@ function showWaiting(operations) {
   // Cards stay where they are, so a new one cannot slide under the pointer.
   for (const op of waiting) {
     if (!cards.has(op.id)) {
+      tell(op);
       cards.set(op.id, requestCard(op));
       $("waiting").append(cards.get(op.id));
     }
@@ -170,6 +217,71 @@ function showPlans(plans) {
       make("li", { kind: i.state }, make("span", { text: MARKS[i.state] }), make("span", { kind: "grow", text: i.text }, ...(i.evidence ? [make("small", { text: (i.checked ? "✓ " : "") + i.evidence })] : []))));
     return make("div", {}, make("p", { text: `${folder}: ${plan.goal} (${closed} ${t("of")} ${plan.items.length})` }), make("progress", { max: plan.items.length || 1, value: closed }), make("ul", {}, ...items));
   }));
+}
+
+// ---- ChatGPT ----
+
+const PAGES = {
+  tunnels: "https://platform.openai.com/settings/organization/tunnels",
+  keys: "https://platform.openai.com/settings/organization/api-keys",
+  plugins: "https://chatgpt.com/plugins",
+};
+const outside = (words, href) => make("a", { text: t(words), href, target: "_blank", rel: "noreferrer" });
+const steps = (...items) => make("ol", { kind: "steps" }, ...items.map((item) => make("li", {}, ...[item].flat())));
+let shownTunnel;
+
+function field(id, words, type) {
+  return [make("label", { text: t(words), htmlFor: id }), make("input", { id, type, autocomplete: "off", spellcheck: false })];
+}
+
+function tunnelForm(known) {
+  const problem = make("p", { kind: "problem", hidden: true });
+  const go = button(t("connect"), async () => {
+    problem.hidden = true;
+    go.disabled = true;
+    try {
+      await api("/api/tunnel", { id: $("tunnelId").value, key: $("tunnelKey").value });
+      $("tunnelKey").value = "";
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+      go.disabled = false;
+    }
+  }, "primary");
+  const id = field("tunnelId", "tunnelId", "text");
+  id[1].value = known || "";
+  return [
+    steps([make("p", { text: t("tunnelStep") }), make("p", {}, outside("openTunnels", PAGES.tunnels)), ...id],
+      [make("p", { text: t("keyStep") }), make("p", {}, outside("openKeys", PAGES.keys)), ...field("tunnelKey", "tunnelKey", "password")]),
+    problem, make("div", { kind: "row" }, go), make("p", { kind: "quiet", text: t("connectNote") }),
+  ];
+}
+
+function showTunnel(tunnel) {
+  // Drawn again only when something changed, so that typing is never interrupted.
+  const now = JSON.stringify(tunnel);
+  if (now === shownTunnel) return;
+  shownTunnel = now;
+  const off = button(t("disconnect"), () => api("/api/tunnel", {}).catch((e) => notice(e.message)));
+  const again = () => make("details", {}, make("summary", { text: t("change") }), ...tunnelForm(tunnel.id));
+  const parts = [make("h2", { text: t("connectChatgpt") })];
+  if (tunnel.state === "off") {
+    parts.push(make("p", { kind: "hint", text: t("chatgptHint") }), ...tunnelForm(tunnel.id));
+  } else if (tunnel.state === "connected") {
+    const copyId = button(t("copyId"), () => copy(tunnel.id, copyId));
+    parts.push(make("p", { kind: "ok", text: `✓ ${t("tunnelConnected")}` }),
+      make("details", { open: !localStorage.getItem("pluginAdded") }, make("summary", { text: t("addPlugin") }),
+        steps([make("p", {}, outside("openPlugins", PAGES.plugins)), t("plugin1")], [t("plugin2"), make("div", { kind: "row" }, copyId)], t("plugin3"), t("plugin4"), t("plugin5"))),
+      again(), make("div", { kind: "row" }, off));
+    parts[2].addEventListener("toggle", () => (parts[2].open ? localStorage.removeItem("pluginAdded") : localStorage.setItem("pluginAdded", "1")));
+  } else if (tunnel.state === "refused") {
+    parts.push(make("p", { kind: "problem", text: t(`refused${tunnel.detail}`) }), ...tunnelForm(tunnel.id), make("div", { kind: "row" }, off));
+  } else if (tunnel.state === "failed") {
+    parts.push(make("pre", { kind: "problem", text: tunnel.detail }), make("p", { kind: "quiet", text: t("tunnelRetry") }), again(), make("div", { kind: "row" }, off));
+  } else {
+    parts.push(make("p", { text: t(tunnel.state === "downloading" ? "tunnelDownloading" : "tunnelStarting") }), make("div", { kind: "row" }, off));
+  }
+  $("chatgpt").replaceChildren(...parts);
 }
 
 // ---- relay ----
@@ -238,6 +350,7 @@ function show(state) {
   showWaiting(state.operations);
   showActivity(state.operations, state.undoable);
   showAccess(state);
+  showTunnel(state.tunnel);
   showPlans(state.plans);
 }
 
@@ -267,6 +380,8 @@ async function follow() {
 
 document.documentElement.lang = language;
 document.querySelectorAll("[data-t]").forEach((node) => { node.textContent = t(node.dataset.t); });
+offerNotifications();
+$("notify").addEventListener("click", () => Notification.requestPermission().then(offerNotifications));
 $("primer").addEventListener("click", async (event) => copy((await api("/api/primer")).text, event.target));
 $("check").addEventListener("click", () => submitRelay(false));
 $("rerun").addEventListener("click", () => submitRelay(true));

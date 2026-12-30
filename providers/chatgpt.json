@@ -23,7 +23,8 @@
     "limits": [
       "Set up on the web only",
       "Tunnel deadline 120 s and 10 MiB per message",
-      "Needs an OpenAI Platform organisation, a tunnel and a restricted runtime key"
+      "Needs an OpenAI Platform organisation linked to the ChatGPT workspace, a tunnel and a restricted key",
+      "On Business, only workspace admins and owners can add it"
     ],
     "webgbt": "supported"
   },
@@ -38,11 +39,6 @@
     "https://chatgpt.com/pricing"
   ],
   "connect": [
-    "Create a tunnel at https://platform.openai.com/settings/organization/tunnels and link it to your ChatGPT workspace.",
-    "Create a Restricted runtime key with only Tunnels Read + Use, and keep it in the CONTROL_PLANE_API_KEY environment variable.",
-    "Keep `webgbt serve` running.",
-    "tunnel-client init --profile webgbt --tunnel-id <TUNNEL_ID> --mcp-command \"{bridge}\"",
-    "tunnel-client run --profile webgbt",
-    "In ChatGPT on the web: Plugins, +, Add custom MCP server, Connection: Tunnel. Then install the plugin and start a new chat."
+    "Run `webgbt open <folder>` or `webgbt serve`, and follow \"Connect ChatGPT\" on the page that opens. WebGBT runs OpenAI's tunnel for you."
   ]
 }

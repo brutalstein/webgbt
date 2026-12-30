@@ -4,3 +4,4 @@ pub mod console;
 pub mod mcp;
 pub mod remote;
 pub mod serve;
+pub mod tunnel;

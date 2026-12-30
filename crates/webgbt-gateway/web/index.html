@@ -11,6 +11,7 @@
 <header>
   <h1>WebGBT</h1>
   <span id="state" role="status"></span>
+  <button id="notify" type="button" data-t="notify" hidden></button>
   <button id="pause" type="button" hidden></button>
 </header>
 <p id="notice" role="alert" hidden></p>
@@ -20,8 +21,10 @@
       <h2 data-t="waiting"></h2>
       <div id="waiting"></div>
     </section>
+    <section id="chatgpt"></section>
     <section>
-      <h2 data-t="relay"></h2>
+      <details id="relayBox">
+      <summary data-t="relay"></summary>
       <p class="hint" data-t="relayHint"></p>
       <div class="row"><button id="primer" type="button" data-t="copyPrimer"></button></div>
       <label for="paste" data-t="pasteLabel"></label>
@@ -32,6 +35,7 @@
       </div>
       <p id="relayProblem" class="problem" role="alert" hidden></p>
       <div id="relayResult"></div>
+      </details>
     </section>
   </div>
   <div class="column">
