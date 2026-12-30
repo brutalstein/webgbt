@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "gemini",
+  "checked": "2026-12-30",
+  "name": "Gemini",
+  "url": "https://gemini.google.com",
+  "mcp": {
+    "status": "documented",
+    "transport": [
+      "public-https"
+    ],
+    "auth": [
+      "oauth"
+    ],
+    "plans": {
+      "Personal accounts": "Adults in the US, English only, History on",
+      "Work and school accounts": "Not supported"
+    },
+    "limits": [
+      "Manual confirmation before writes"
+    ],
+    "webgbt": "planned: needs the OAuth server (roadmap phase 2)"
+  },
+  "relay": {
+    "status": "works-anywhere",
+    "note": "Manual copy and paste; needs no provider feature."
+  },
+  "sources": [
+    "https://support.google.com/gemini/answer/17209137"
+  ],
+  "connect": []
+}

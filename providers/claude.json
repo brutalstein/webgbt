@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "id": "claude",
+  "checked": "2026-12-30",
+  "name": "Claude",
+  "url": "https://claude.ai",
+  "mcp": {
+    "status": "documented",
+    "transport": [
+      "public-https"
+    ],
+    "auth": [
+      "header-key",
+      "oauth",
+      "none"
+    ],
+    "plans": {
+      "Free": "One custom connector",
+      "Pro, Max, Ultra": "Yes",
+      "Team, Enterprise": "Added by an Owner"
+    },
+    "limits": [
+      "Server must be reachable from the internet on port 443"
+    ],
+    "webgbt": "supported"
+  },
+  "relay": {
+    "status": "works-anywhere",
+    "note": "Manual copy and paste; needs no provider feature."
+  },
+  "sources": [
+    "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp.md"
+  ],
+  "connect": [
+    "Keep `webgbt serve` running.",
+    "Point an HTTPS tunnel you trust at {mcp_url} (only this port, never the console port).",
+    "webgbt host add <TUNNEL_HOSTNAME>",
+    "In Claude: Customize, Connectors, Add custom connector. URL: https://<TUNNEL_HOSTNAME>/mcp. Sign-in: API key, header X-WebGBT-Key, value: the key printed by `webgbt connect`."
+  ]
+}

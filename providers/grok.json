@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "id": "grok",
+  "checked": "2026-12-30",
+  "name": "Grok",
+  "url": "https://grok.com",
+  "mcp": {
+    "status": "documented",
+    "transport": [
+      "public-https"
+    ],
+    "auth": [
+      "not documented in detail"
+    ],
+    "plans": {
+      "All users": "Connectors available",
+      "Business, Enterprise": "An admin provisions them first"
+    },
+    "limits": [
+      "Localhost and private addresses are rejected"
+    ],
+    "webgbt": "planned: needs the OAuth server (roadmap phase 2)"
+  },
+  "relay": {
+    "status": "works-anywhere",
+    "note": "Manual copy and paste; needs no provider feature."
+  },
+  "sources": [
+    "https://docs.grok.com/grok/connectors",
+    "https://docs.grok.com/grok/connectors/custom-mcp-tunneling"
+  ],
+  "connect": []
+}

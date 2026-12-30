@@ -1,0 +1,39 @@
+# Threat model
+
+## What we protect
+
+Files outside granted folders; secrets inside them; the integrity of files; the ability to run programs; the user's decision itself.
+
+## Who we do not trust
+
+The model's output, the text it reads (web pages, repository files, command output), web pages open in the user's browser, anyone on the internet who finds a tunnel address, and other devices on the network.
+
+We do trust: the operating system, the user's own account, and the provider with data the user agrees to send. **Another program already running as the user is out of scope**: it can read the same files without us.
+
+## Threats and answers
+
+| # | Threat | Answer | Test |
+| --- | --- | --- | --- |
+| T1 | Injected text makes the model read other files | Only granted folders exist; first read per folder asks | `security.rs` |
+| T2 | `../`, absolute paths, symlinks, junctions | Handle-based access (ADR 5) | `security.rs` |
+| T3 | Secrets inside a granted folder | Names such as `.env`, `*.pem`, `.ssh/` always refused; known key formats removed from all output | `security.rs` |
+| T4 | Injected text makes the model run a command | Commands off by default, each one approved with its full argument list and resolved path; no shell is added | `security.rs` |
+| T5 | Misleading approval text (hidden characters, right-to-left marks) | Control and direction characters are shown as visible codes | `display.rs` |
+| T6 | The file changes between approval and edit | Hash checked again at write; replaced by rename | `security.rs` |
+| T7 | A website calls the local ports (CSRF, DNS rebinding) | Host and Origin checks, keys in headers rather than cookies | `http.rs` |
+| T8 | Someone finds the tunnel address | A 256-bit key is needed; only the MCP port may be tunnelled; approvals are on the other port | `http.rs` |
+| T9 | A connection approves its own request | Connection keys are refused by the console, the console secret is only in memory | `http.rs` |
+| T10 | Keys leak through the environment of a command | Environment rebuilt from a short allowlist | `security.rs` |
+| T11 | A retry runs a command twice | ADR 6 | `engine.rs` |
+| T12 | Runaway output or processes | Byte caps, timeouts, process-tree kill, concurrency limits | `security.rs` |
+| T13 | Later denial of what happened | Hash-chained log, `webgbt audit verify` | `audit.rs` |
+| T14 | A program placed in the project folder shadows a real one (Windows searches the current folder) | Programs are resolved from `PATH` first and started by full path | `command.rs` |
+
+## Known gaps
+
+- **No sandbox.** An approved command has all of the user's rights, including the network and files outside the folder. Approve commands as you would type them.
+- **Redaction is pattern matching.** It misses secrets in unknown formats. It is a second line, not a promise.
+- **The log shows tampering, not deletion of its end.** Someone with write access can cut off the newest entries.
+- On Unix a process that starts its own session can outlive the process-group kill.
+- A hard link to a sensitive file is not recognised by name.
+- Data sent to a provider is under that provider's retention and training settings.

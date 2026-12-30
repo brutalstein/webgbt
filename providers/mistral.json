@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "id": "mistral",
+  "checked": "2026-12-30",
+  "name": "Mistral",
+  "url": "https://chat.mistral.ai",
+  "mcp": {
+    "status": "documented",
+    "transport": [
+      "public-https"
+    ],
+    "auth": [
+      "header-key",
+      "oauth",
+      "none"
+    ],
+    "plans": {
+      "Free, Pro, Max": "The account owner is the administrator",
+      "Team, Enterprise": "Added by an administrator"
+    },
+    "limits": [
+      "No dynamic tool discovery"
+    ],
+    "webgbt": "supported"
+  },
+  "relay": {
+    "status": "works-anywhere",
+    "note": "Manual copy and paste; needs no provider feature."
+  },
+  "sources": [
+    "https://docs.mistral.ai/le-chat/knowledge-integrations/connectors/mcp-connectors"
+  ],
+  "connect": [
+    "Keep `webgbt serve` running.",
+    "Point an HTTPS tunnel you trust at {mcp_url} (only this port, never the console port).",
+    "webgbt host add <TUNNEL_HOSTNAME>",
+    "In Mistral: Connectors, Add Connector, Custom MCP Connector. URL: https://<TUNNEL_HOSTNAME>/mcp. Authentication: Bearer token, value: the key printed by `webgbt connect`."
+  ]
+}

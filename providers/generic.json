@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "generic",
+  "checked": "2026-12-30",
+  "name": "Any other chat",
+  "url": "",
+  "mcp": {
+    "status": "depends",
+    "transport": [
+      "public-https"
+    ],
+    "auth": [
+      "header-key"
+    ],
+    "plans": {},
+    "limits": [
+      "Any client that speaks MCP over HTTPS with a key, or over stdio, can connect"
+    ],
+    "webgbt": "supported"
+  },
+  "relay": {
+    "status": "works-anywhere",
+    "note": "Manual copy and paste; needs no provider feature."
+  },
+  "sources": [],
+  "connect": [
+    "stdio clients: run `{bridge}`.",
+    "HTTP clients: {mcp_url} with the header Authorization: Bearer <key>."
+  ]
+}

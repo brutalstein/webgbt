@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "id": "chatgpt",
+  "checked": "2026-12-30",
+  "name": "ChatGPT",
+  "url": "https://chatgpt.com",
+  "mcp": {
+    "status": "documented",
+    "transport": [
+      "openai-tunnel",
+      "public-https"
+    ],
+    "auth": [
+      "none",
+      "oauth"
+    ],
+    "plans": {
+      "Free, Go": "Not listed",
+      "Plus": "Unclear: pricing page lists developer mode (beta), help article does not mention Plus",
+      "Pro": "Read-only tools",
+      "Business, Enterprise, Edu": "Read and write tools"
+    },
+    "limits": [
+      "Set up on the web only",
+      "Tunnel deadline 120 s and 10 MiB per message",
+      "Needs an OpenAI Platform organisation, a tunnel and a restricted runtime key"
+    ],
+    "webgbt": "supported"
+  },
+  "relay": {
+    "status": "works-anywhere",
+    "note": "Manual copy and paste; needs no provider feature."
+  },
+  "sources": [
+    "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt",
+    "https://developers.openai.com/api/docs/guides/developer-mode",
+    "https://developers.openai.com/api/docs/guides/secure-mcp-tunnels",
+    "https://chatgpt.com/pricing"
+  ],
+  "connect": [
+    "Create a tunnel at https://platform.openai.com/settings/organization/tunnels and link it to your ChatGPT workspace.",
+    "Create a Restricted runtime key with only Tunnels Read + Use, and keep it in the CONTROL_PLANE_API_KEY environment variable.",
+    "Keep `webgbt serve` running.",
+    "tunnel-client init --profile webgbt --tunnel-id <TUNNEL_ID> --mcp-command \"{bridge}\"",
+    "tunnel-client run --profile webgbt",
+    "In ChatGPT on the web: Plugins, +, Add custom MCP server, Connection: Tunnel. Then install the plugin and start a new chat."
+  ]
+}

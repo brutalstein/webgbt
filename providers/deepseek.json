@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "deepseek",
+  "checked": "2026-12-30",
+  "name": "DeepSeek",
+  "url": "https://chat.deepseek.com",
+  "mcp": {
+    "status": "not-found",
+    "transport": [],
+    "auth": [],
+    "plans": {},
+    "limits": [
+      "No documented custom connector found for the web chat"
+    ],
+    "webgbt": "not possible today"
+  },
+  "relay": {
+    "status": "works-anywhere",
+    "note": "Manual copy and paste; needs no provider feature."
+  },
+  "sources": [
+    "https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html"
+  ],
+  "connect": []
+}
