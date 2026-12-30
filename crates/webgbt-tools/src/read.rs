@@ -121,7 +121,12 @@ impl Tool for ReadFile {
             summary: format!("Read {}", names.join(", ")),
             preview: String::new(),
             warnings: vec![],
-            data: Box::new(ReadPlan { places, start: args.start_line.max(1), max: args.max_lines.unwrap_or(usize::MAX), outline: args.outline }),
+            data: Box::new(ReadPlan {
+                places,
+                start: args.start_line.max(1),
+                max: args.max_lines.unwrap_or(usize::MAX),
+                outline: args.outline,
+            }),
         })
     }
     fn run<'a>(&'a self, context: Context, plan: &'a Plan) -> RunFuture<'a> {

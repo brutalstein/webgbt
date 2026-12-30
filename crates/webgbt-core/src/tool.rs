@@ -25,10 +25,19 @@ pub enum Need {
 pub enum Capability {
     /// Names of the opened folders. Reveals nothing inside them.
     ListRoots,
-    Read { root: String },
+    Read {
+        root: String,
+    },
     /// `runs_code` marks files that other programs run by themselves.
-    Write { root: String, runs_code: bool },
-    Command { root: String, cwd: String, argv: Vec<String> },
+    Write {
+        root: String,
+        runs_code: bool,
+    },
+    Command {
+        root: String,
+        cwd: String,
+        argv: Vec<String>,
+    },
 }
 
 impl Capability {
@@ -79,6 +88,9 @@ pub struct Output {
     pub redactions: u32,
 }
 
+/// Looks up how an operation ended.
+pub type Outcome = Arc<dyn Fn(&str) -> Option<Status> + Send + Sync>;
+
 pub struct Context {
     pub config: Arc<Config>,
     pub cancel: CancellationToken,
@@ -86,7 +98,7 @@ pub struct Context {
     pub state: PathBuf,
     pub operation_id: String,
     /// Outcome of an earlier operation of the same connection.
-    pub outcome: Arc<dyn Fn(&str) -> Option<Status> + Send + Sync>,
+    pub outcome: Outcome,
 }
 
 pub type RunFuture<'a> = Pin<Box<dyn Future<Output = Result<Output, ToolError>> + Send + 'a>>;

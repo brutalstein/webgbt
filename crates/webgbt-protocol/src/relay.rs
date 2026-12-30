@@ -98,8 +98,7 @@ pub fn parse(text: &str) -> Result<Vec<RelayRequest>, RelayError> {
 }
 
 fn from_value(value: Value) -> Result<RelayRequest, RelayError> {
-    let wire: Wire =
-        serde_json::from_value(value).map_err(|error| RelayError(format!("The request has the wrong shape: {error}")))?;
+    let wire: Wire = serde_json::from_value(value).map_err(|error| RelayError(format!("The request has the wrong shape: {error}")))?;
     if wire.v != VERSION {
         return Err(RelayError(format!("Unsupported request version {} (this build speaks {VERSION}).", wire.v)));
     }

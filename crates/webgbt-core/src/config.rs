@@ -91,13 +91,7 @@ impl Default for Limits {
 
 impl Default for Config {
     fn default() -> Self {
-        Self {
-            version: 1,
-            server: Server::default(),
-            limits: Limits::default(),
-            roots: Vec::new(),
-            connections: Vec::new(),
-        }
+        Self { version: 1, server: Server::default(), limits: Limits::default(), roots: Vec::new(), connections: Vec::new() }
     }
 }
 
@@ -155,9 +149,7 @@ impl Config {
 }
 
 pub fn valid_name(name: &str) -> Result<(), String> {
-    let ok = !name.is_empty()
-        && name.len() <= 40
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    let ok = !name.is_empty() && name.len() <= 40 && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
     if ok { Ok(()) } else { Err(format!("'{name}' is not a valid name: use letters, digits, - and _")) }
 }
 

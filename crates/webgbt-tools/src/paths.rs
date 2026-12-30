@@ -64,7 +64,10 @@ fn split<'a>(config: &'a Config, path: &str) -> Result<(&'a Root, PathBuf), Tool
             return Err(outside());
         }
         if cfg!(windows) && !plain_on_windows(part) {
-            return Err(ToolError::new(ErrorCode::InvalidArguments, "This name has a special meaning on Windows. Use the plain long name."));
+            return Err(ToolError::new(
+                ErrorCode::InvalidArguments,
+                "This name has a special meaning on Windows. Use the plain long name.",
+            ));
         }
         relative.push(part);
     }
@@ -118,9 +121,10 @@ pub fn explain(error: &io::Error, root: &Root, relative: &Path) -> ToolError {
     match error.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => ToolError::new(ErrorCode::NotFound, format!("{name} does not exist.")),
         // cap-std reports a path that leads out of the folder this way.
-        io::ErrorKind::PermissionDenied => {
-            ToolError::new(ErrorCode::OutsideRoot, format!("{name} cannot be opened: it leads outside the folder, or the system refuses it."))
-        }
+        io::ErrorKind::PermissionDenied => ToolError::new(
+            ErrorCode::OutsideRoot,
+            format!("{name} cannot be opened: it leads outside the folder, or the system refuses it."),
+        ),
         kind => ToolError::new(ErrorCode::Failed, format!("{name}: {kind}")),
     }
 }
@@ -145,14 +149,36 @@ pub fn is_sensitive(relative: &Path) -> bool {
             && !matches!(name, ".env.example" | ".env.sample" | ".env.template" | ".env.dist");
         let file = matches!(
             name,
-            ".netrc" | "_netrc" | ".npmrc" | ".pypirc" | ".pgpass" | ".git-credentials" | ".htpasswd" | ".vault-token" | ".dockercfg"
-                | "credentials" | "credentials.json" | "credentials.toml" | "secrets.json" | "secrets.yaml" | "secrets.yml" | "secrets.toml"
-                | "service-account.json" | "login data" | "cookies" | "cookies.sqlite" | "logins.json" | "key4.db" | "wallet.dat"
+            ".netrc"
+                | "_netrc"
+                | ".npmrc"
+                | ".pypirc"
+                | ".pgpass"
+                | ".git-credentials"
+                | ".htpasswd"
+                | ".vault-token"
+                | ".dockercfg"
+                | "credentials"
+                | "credentials.json"
+                | "credentials.toml"
+                | "secrets.json"
+                | "secrets.yaml"
+                | "secrets.yml"
+                | "secrets.toml"
+                | "service-account.json"
+                | "login data"
+                | "cookies"
+                | "cookies.sqlite"
+                | "logins.json"
+                | "key4.db"
+                | "wallet.dat"
         );
         let key = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk", ".ovpn", ".tfstate", ".tfvars"]
             .iter()
             .any(|ending| name.ends_with(ending));
-        let ssh = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].iter().any(|k| name == *k || name.starts_with(&format!("{k}.")) && !name.ends_with(".pub"));
+        let ssh = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"]
+            .iter()
+            .any(|k| name == *k || name.starts_with(&format!("{k}.")) && !name.ends_with(".pub"));
         folder || env || file || key || ssh
     })
 }
@@ -173,7 +199,18 @@ mod tests {
 
     #[test]
     fn secrets_are_known_by_name_in_any_case_and_depth() {
-        for bad in [".env", "a/.ENV", ".env.production", "prod.env", "keys/server.PEM", ".ssh/config", "id_ed25519", "id_rsa.bak", "x/.aws/credentials", "terraform.tfstate"] {
+        for bad in [
+            ".env",
+            "a/.ENV",
+            ".env.production",
+            "prod.env",
+            "keys/server.PEM",
+            ".ssh/config",
+            "id_ed25519",
+            "id_rsa.bak",
+            "x/.aws/credentials",
+            "terraform.tfstate",
+        ] {
             assert!(is_sensitive(Path::new(bad)), "{bad}");
         }
         for good in ["src/env.rs", ".env.example", "environment.md", "id_rsa.pub", "keyboard.ts", "docs/credentials.md", "monkey.txt"] {

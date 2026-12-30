@@ -115,7 +115,9 @@ impl Tool for EditFiles {
         Box::pin(async move {
             // Short and not interruptible: a half-done edit is worse than a finished one.
             let changes = plan.data.downcast_ref::<Vec<Change>>().ok_or_else(blocking_failed)?.clone();
-            tokio::task::spawn_blocking(move || apply(&changes, &context.state, &context.operation_id)).await.map_err(|_| blocking_failed())?
+            tokio::task::spawn_blocking(move || apply(&changes, &context.state, &context.operation_id))
+                .await
+                .map_err(|_| blocking_failed())?
         })
     }
 }
@@ -124,7 +126,9 @@ impl Tool for EditFiles {
 fn add(config: &Config, changes: &mut Vec<Change>, edit: Edit) -> Result<(), ToolError> {
     let conflict = |text: String| ToolError::new(ErrorCode::Conflict, text);
     if edit.new_text.contains("[redacted:") {
-        return Err(conflict("new_text contains a [redacted:…] mark. Writing it would destroy the real value; leave that part out of the edit.".into()));
+        return Err(conflict(
+            "new_text contains a [redacted:…] mark. Writing it would destroy the real value; leave that part out of the edit.".into(),
+        ));
     }
     if edit.new_text.len() > MAX_NEW_BYTES {
         return Err(ToolError::new(ErrorCode::TooLarge, "new_text is larger than 1 MB."));
@@ -140,7 +144,9 @@ fn add(config: &Config, changes: &mut Vec<Change>, edit: Edit) -> Result<(), Too
         return Ok(());
     }
     // An earlier edit of this call may have created the file.
-    let known = paths::new_file(config, &edit.path).ok().and_then(|p| changes.iter().position(|c| c.place.real == p.real && c.place.root.name == p.root.name));
+    let known = paths::new_file(config, &edit.path)
+        .ok()
+        .and_then(|p| changes.iter().position(|c| c.place.real == p.real && c.place.root.name == p.root.name));
     let index = match known {
         Some(index) => index,
         None => {
@@ -164,7 +170,9 @@ fn add(config: &Config, changes: &mut Vec<Change>, edit: Edit) -> Result<(), Too
     let (old_text, new_text) = (fix(&edit.old_text), fix(&edit.new_text));
     match change.content.matches(&old_text).count() {
         1 => {}
-        0 if edit.old_text.contains("[redacted:") => return Err(conflict("old_text contains a [redacted:…] mark. Choose lines without it.".into())),
+        0 if edit.old_text.contains("[redacted:") => {
+            return Err(conflict("old_text contains a [redacted:…] mark. Choose lines without it.".into()));
+        }
         0 => return Err(conflict(format!("old_text was not found in {name}. Read the file again."))),
         n => return Err(conflict(format!("old_text occurs {n} times in {name}. Include more lines around it."))),
     }
@@ -190,8 +198,23 @@ fn runs_by_itself(path: &Path) -> bool {
     ["/.github/", "/.gitlab", "/.vscode/", "/.idea/", "/.husky/", "/.cargo/", "/.devcontainer/"].iter().any(|part| shown.contains(part))
         || matches!(
             name,
-            "makefile" | "justfile" | "package.json" | "build.rs" | "conftest.py" | "setup.py" | "pyproject.toml" | ".envrc" | ".bashrc" | ".zshrc"
-                | ".profile" | ".pre-commit-config.yaml" | "gruntfile.js" | "gulpfile.js" | "dockerfile" | ".npmrc" | ".gitattributes"
+            "makefile"
+                | "justfile"
+                | "package.json"
+                | "build.rs"
+                | "conftest.py"
+                | "setup.py"
+                | "pyproject.toml"
+                | ".envrc"
+                | ".bashrc"
+                | ".zshrc"
+                | ".profile"
+                | ".pre-commit-config.yaml"
+                | "gruntfile.js"
+                | "gulpfile.js"
+                | "dockerfile"
+                | ".npmrc"
+                | ".gitattributes"
         )
         || [".sh", ".bat", ".cmd", ".ps1", ".gradle", ".gradle.kts"].iter().any(|end| name.ends_with(end))
 }
@@ -224,7 +247,10 @@ fn relative(place: &Place) -> String {
 fn apply(changes: &[Change], state: &Path, operation: &str) -> Result<Output, ToolError> {
     let dir = changes[0].place.open_root()?;
     let changed = |place: &Place| {
-        ToolError::new(ErrorCode::Conflict, format!("{} changed after the request was made. Nothing was written. Read it again.", place.shown()))
+        ToolError::new(
+            ErrorCode::Conflict,
+            format!("{} changed after the request was made. Nothing was written. Read it again.", place.shown()),
+        )
     };
     for change in changes {
         let place = &change.place;

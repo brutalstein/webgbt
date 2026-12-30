@@ -75,7 +75,9 @@ enum Folder {
         #[arg(long)]
         commands: bool,
     },
-    Remove { name: String },
+    Remove {
+        name: String,
+    },
     List,
 }
 
@@ -183,7 +185,10 @@ async fn run(command: Command) -> Result<(), String> {
         }),
         Command::Providers => {
             for p in providers() {
-                println!("{} ({})\n  official MCP: {}\n  WebGBT over MCP: {}\n  copy and paste: works", p.name, p.id, p.mcp.status, p.mcp.webgbt);
+                println!(
+                    "{} ({})\n  official MCP: {}\n  WebGBT over MCP: {}\n  copy and paste: works",
+                    p.name, p.id, p.mcp.status, p.mcp.webgbt
+                );
                 for (plan, what) in &p.mcp.plans {
                     println!("  {plan}: {what}");
                 }

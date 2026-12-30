@@ -16,7 +16,11 @@ struct Rule {
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     let rule = |kind, pattern: &str, group| Rule { kind, pattern: Regex::new(pattern).expect("valid rule"), group };
     vec![
-        rule("private-key", r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)", 0),
+        rule(
+            "private-key",
+            r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)",
+            0,
+        ),
         rule("anthropic-key", r"\bsk-ant-[A-Za-z0-9_-]{16,}", 0),
         rule("api-key", r"\bsk-[A-Za-z0-9_-]{20,}", 0),
         rule("github-token", r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})", 0),
@@ -61,13 +65,7 @@ pub fn redact(text: &str) -> (Cow<'_, str>, u32) {
                 count += 1;
                 let start = secret.start() - found.get(0).map_or(0, |m| m.start());
                 let lines = secret.as_str().matches('\n').count();
-                format!(
-                    "{}[redacted:{}]{}{}",
-                    &whole[..start],
-                    rule.kind,
-                    "\n".repeat(lines),
-                    &whole[start + secret.len()..]
-                )
+                format!("{}[redacted:{}]{}{}", &whole[..start], rule.kind, "\n".repeat(lines), &whole[start + secret.len()..])
             })
             .into_owned();
         current = Cow::Owned(replaced);

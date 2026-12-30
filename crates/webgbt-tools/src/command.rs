@@ -153,9 +153,16 @@ fn find_program(name: &str, cwd: &Path, root: &Root) -> Result<PathBuf, ToolErro
     if name.contains(['/', '\\']) {
         let path = Path::new(name);
         if path.is_absolute() {
-            return which::which_in_global(path, None::<OsString>).ok().and_then(|mut found| found.next()).or_else(|| path.is_file().then(|| path.to_path_buf())).ok_or_else(missing);
+            return which::which_in_global(path, None::<OsString>)
+                .ok()
+                .and_then(|mut found| found.next())
+                .or_else(|| path.is_file().then(|| path.to_path_buf()))
+                .ok_or_else(missing);
         }
-        if path.components().any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::Prefix(_) | std::path::Component::RootDir)) {
+        if path
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::Prefix(_) | std::path::Component::RootDir))
+        {
             return Err(ToolError::new(ErrorCode::OutsideRoot, "A relative program path cannot contain '..'."));
         }
         let clean: PathBuf = path.components().filter(|part| matches!(part, std::path::Component::Normal(_))).collect();
@@ -176,7 +183,9 @@ fn runs_inline_code(program: &str, args: &[String]) -> bool {
     let name = name.strip_suffix(".exe").unwrap_or(&name).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
     let any = |flags: &[&str]| args.iter().any(|a| flags.contains(&a.to_lowercase().as_str()));
     match name {
-        "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh" => args.iter().any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c')),
+        "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh" => {
+            args.iter().any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c'))
+        }
         "cmd" => any(&["/c", "/k", "/r"]),
         "powershell" | "pwsh" => !args.is_empty(),
         "python" | "py" => any(&["-c"]),
@@ -190,12 +199,59 @@ fn runs_inline_code(program: &str, args: &[String]) -> bool {
 /// the user's environment are left out unless the user names them.
 fn environment(extra: &[String], current: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
     const KEEP: &[&str] = &[
-        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TEMP", "TMP", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
-        "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "USERNAME", "APPDATA",
-        "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "HOMEDRIVE", "HOMEPATH",
-        "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "PUBLIC", "ALLUSERSPROFILE", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN",
-        "GOPATH", "GOROOT", "JAVA_HOME", "ANDROID_HOME", "VIRTUAL_ENV", "CONDA_PREFIX", "NVM_DIR", "VOLTA_HOME", "PNPM_HOME", "DOTNET_ROOT",
-        "HOMEBREW_PREFIX", "SDKROOT", "SSL_CERT_FILE", "SSL_CERT_DIR",
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LANGUAGE",
+        "TZ",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_DATA_HOME",
+        "XDG_RUNTIME_DIR",
+        "SYSTEMROOT",
+        "SYSTEMDRIVE",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "USERPROFILE",
+        "USERNAME",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMW6432",
+        "COMMONPROGRAMFILES",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+        "OS",
+        "PUBLIC",
+        "ALLUSERSPROFILE",
+        "CARGO_HOME",
+        "RUSTUP_HOME",
+        "RUSTUP_TOOLCHAIN",
+        "GOPATH",
+        "GOROOT",
+        "JAVA_HOME",
+        "ANDROID_HOME",
+        "VIRTUAL_ENV",
+        "CONDA_PREFIX",
+        "NVM_DIR",
+        "VOLTA_HOME",
+        "PNPM_HOME",
+        "DOTNET_ROOT",
+        "HOMEBREW_PREFIX",
+        "SDKROOT",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
     ];
     let mut env: Vec<(OsString, OsString)> = current
         .filter(|(name, _)| {
@@ -303,12 +359,7 @@ impl Capture {
         if self.dropped == 0 {
             return String::from_utf8_lossy(&[self.head.as_slice(), &tail].concat()).into_owned();
         }
-        format!(
-            "{}\n[… {} bytes were not kept …]\n{}",
-            String::from_utf8_lossy(&self.head),
-            self.dropped,
-            String::from_utf8_lossy(&tail)
-        )
+        format!("{}\n[… {} bytes were not kept …]\n{}", String::from_utf8_lossy(&self.head), self.dropped, String::from_utf8_lossy(&tail))
     }
 }
 
@@ -364,8 +415,9 @@ mod tests {
 
     #[test]
     fn only_known_variables_reach_a_command() {
-        let current = [("PATH", "/bin"), ("OPENAI_API_KEY", "k"), ("CONTROL_PLANE_API_KEY", "k"), ("Path", "x"), ("LC_ALL", "C"), ("MY_FLAG", "1")]
-            .map(|(a, b)| (OsString::from(a), OsString::from(b)));
+        let current =
+            [("PATH", "/bin"), ("OPENAI_API_KEY", "k"), ("CONTROL_PLANE_API_KEY", "k"), ("Path", "x"), ("LC_ALL", "C"), ("MY_FLAG", "1")]
+                .map(|(a, b)| (OsString::from(a), OsString::from(b)));
         let names = |extra: &[String]| -> Vec<String> {
             environment(extra, current.clone().into_iter()).into_iter().map(|(n, _)| n.to_string_lossy().into_owned()).collect()
         };

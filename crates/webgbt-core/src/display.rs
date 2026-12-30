@@ -23,8 +23,7 @@ fn is_deceptive(c: char) -> bool {
 
 /// Show one command-line argument so that its limits are unambiguous.
 pub fn argument(text: &str) -> String {
-    let plain = !text.is_empty()
-        && text.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:@%+,\\".contains(c));
+    let plain = !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:@%+,\\".contains(c));
     if plain {
         return text.to_string();
     }

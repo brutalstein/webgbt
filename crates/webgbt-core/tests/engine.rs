@@ -301,10 +301,8 @@ async fn the_log_tells_the_story_and_verifies() {
     call.await.unwrap();
     let path = b.dir.path().join("audit.jsonl");
     let text = std::fs::read_to_string(&path).unwrap();
-    let events: Vec<String> = text
-        .lines()
-        .map(|l| serde_json::from_str::<Value>(l).unwrap()["entry"]["event"].as_str().unwrap().to_string())
-        .collect();
+    let events: Vec<String> =
+        text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["entry"]["event"].as_str().unwrap().to_string()).collect();
     assert_eq!(events, ["asked", "decided", "started", "finished"]);
     assert!(!text.contains("very private output"));
     assert!(audit::verify(&path).unwrap().unfinished.is_empty());

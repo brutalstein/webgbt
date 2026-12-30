@@ -44,7 +44,9 @@ pub fn evaluate(config: &Config, grants: &[Grant], connection: &str, capability:
         };
         match capability {
             Capability::Write { .. } if !root.write => {
-                return Verdict::Deny(format!("The folder '{name}' is read-only. Its owner can change that with `webgbt folder add {name} <path> --write`."));
+                return Verdict::Deny(format!(
+                    "The folder '{name}' is read-only. Its owner can change that with `webgbt folder add {name} <path> --write`."
+                ));
             }
             Capability::Command { .. } if !root.commands => {
                 return Verdict::Deny(format!("Commands are switched off for the folder '{name}'."));
@@ -58,8 +60,7 @@ pub fn evaluate(config: &Config, grants: &[Grant], connection: &str, capability:
     if always_ask {
         return Verdict::Ask;
     }
-    let granted = can_grant(capability)
-        && grants.iter().any(|grant| grant.connection == connection && grant.capability == *capability);
+    let granted = can_grant(capability) && grants.iter().any(|grant| grant.connection == connection && grant.capability == *capability);
     if granted { Verdict::Allow } else { Verdict::Ask }
 }
 

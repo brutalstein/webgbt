@@ -3,12 +3,12 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use rmcp::ServerHandler;
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ContentBlock, ErrorData, Implementation, ListToolsResult, PaginatedRequestParams,
     ServerCapabilities, ServerConfig, ToolAnnotations,
 };
 use rmcp::service::{RequestContext, RoleServer};
-use rmcp::ServerHandler;
 use webgbt_core::{Engine, SubmitOptions};
 use webgbt_protocol::{Reply, Status, ToolCall, ToolSpec};
 
@@ -64,12 +64,20 @@ impl<B: Backend> ServerHandler for McpServer<B> {
         info
     }
 
-    async fn list_tools(&self, _: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> Result<ListToolsResult, ErrorData> {
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
         let tools = self.backend.tools(&Self::connection(&context)?).await.map_err(|e| ErrorData::internal_error(e, None))?;
         Ok(ListToolsResult::with_all_items(tools.into_iter().map(describe).collect()))
     }
 
-    async fn call_tool(&self, params: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+    async fn call_tool(
+        &self,
+        params: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
         let connection = Self::connection(&context)?;
         let call = ToolCall { tool: params.name.into_owned(), args: params.arguments.unwrap_or_default().into() };
         let reply = tokio::select! {

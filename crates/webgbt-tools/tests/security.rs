@@ -29,8 +29,7 @@ fn desk_with(write: bool, commands: bool, limits: Limits) -> Desk {
     std::fs::write(root.join("notes.txt"), "first line\nsecond line\nthird line\n").unwrap();
     std::fs::write(root.join("src/main.rs"), "fn main() {\n    println!(\"hello\");\n}\n").unwrap();
     std::fs::write(root.join(".env"), "PLAIN=INSIDE-SECRET\n").unwrap();
-    let config =
-        Config { limits, roots: vec![Root { name: "demo".into(), path: root.clone(), write, commands }], ..Config::default() };
+    let config = Config { limits, roots: vec![Root { name: "demo".into(), path: root.clone(), write, commands }], ..Config::default() };
     let engine = Engine::new(webgbt_tools::registry(), config, None, base.join("state"), Audit::open(&base.join("audit.jsonl")).unwrap());
     Desk { state: base.join("state"), engine, root, outside, _dir: dir }
 }
@@ -69,7 +68,8 @@ fn link(target: &Path, at: &Path) -> bool {
     return std::os::unix::fs::symlink(target, at).is_ok();
     #[cfg(windows)]
     // Needs developer mode or administrator rights; GitHub runners have them.
-    return if target.is_dir() { std::os::windows::fs::symlink_dir(target, at) } else { std::os::windows::fs::symlink_file(target, at) }.is_ok();
+    return if target.is_dir() { std::os::windows::fs::symlink_dir(target, at) } else { std::os::windows::fs::symlink_file(target, at) }
+        .is_ok();
 }
 
 #[tokio::test]
@@ -89,7 +89,16 @@ async fn t1_the_first_read_asks_and_a_refusal_reveals_nothing() {
 async fn t2_paths_cannot_leave_the_folder() {
     let d = desk();
     let outside = d.outside.join("private.txt").to_string_lossy().into_owned();
-    for path in ["demo/../outside/private.txt", "../outside/private.txt", "/etc/passwd", "C:\\Windows\\win.ini", "demo\\..\\outside\\private.txt", "other/x", "", outside.as_str()] {
+    for path in [
+        "demo/../outside/private.txt",
+        "../outside/private.txt",
+        "/etc/passwd",
+        "C:\\Windows\\win.ini",
+        "demo\\..\\outside\\private.txt",
+        "other/x",
+        "",
+        outside.as_str(),
+    ] {
         let reply = d.allow("read_file", json!({ "path": path })).await;
         assert_eq!(reply.status, Status::Error, "{path}");
         assert!(!reply.text.contains("OUTSIDE-SECRET"), "{path}");
@@ -166,12 +175,13 @@ async fn t4_commands_and_edits_are_off_by_default() {
 
 #[test]
 fn t4_only_harmless_tools_are_called_read_only() {
-    let config = Config {
-        roots: vec![Root { name: "demo".into(), path: "/".into(), write: true, commands: true }],
-        ..Config::default()
-    };
+    let config = Config { roots: vec![Root { name: "demo".into(), path: "/".into(), write: true, commands: true }], ..Config::default() };
     let read_only: Vec<String> = webgbt_tools::registry().available(&config).into_iter().filter(|t| t.read_only).map(|t| t.name).collect();
-    assert_eq!(read_only, ["list_dir", "project_overview", "read_file", "search"], "a tool that changes something must never carry the read-only mark");
+    assert_eq!(
+        read_only,
+        ["list_dir", "project_overview", "read_file", "search"],
+        "a tool that changes something must never carry the read-only mark"
+    );
 }
 
 #[cfg(unix)]
@@ -203,7 +213,10 @@ async fn t6_a_file_that_changed_after_the_card_is_not_overwritten() {
     let d = desk();
     let edit = json!({"edits": [{"path": "demo/notes.txt", "old_text": "second line", "new_text": "changed"}]});
     let engine = d.engine.clone();
-    let task = tokio::spawn(async move { engine.submit("chat", ToolCall { tool: "edit_files".into(), args: edit }, SubmitOptions::default()).await });
+    let task =
+        tokio::spawn(
+            async move { engine.submit("chat", ToolCall { tool: "edit_files".into(), args: edit }, SubmitOptions::default()).await },
+        );
     let card = loop {
         if let Some(card) = d.engine.operations().pop() {
             break card;
@@ -233,7 +246,8 @@ async fn edits_do_exactly_what_was_shown() {
     let create = json!({"edits": [{"path": "demo/src/new.txt", "old_text": "", "new_text": "hello\n"}]});
     assert_eq!(d.allow("edit_files", create.clone()).await.status, Status::Ok);
     assert_eq!(d.allow("edit_files", create).await.code, Some(ErrorCode::Conflict), "it exists now");
-    let left: Vec<_> = std::fs::read_dir(&d.root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".webgbt")).collect();
+    let left: Vec<_> =
+        std::fs::read_dir(&d.root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".webgbt")).collect();
     assert!(left.is_empty());
 }
 
@@ -343,7 +357,7 @@ async fn edits_belong_together_and_can_be_undone() {
 
     let config = d.engine.config();
     let id = reply.operation_id.unwrap();
-    assert_eq!(webgbt_tools::edit::undoable(&d.state), [id.clone()]);
+    assert_eq!(webgbt_tools::edit::undoable(&d.state), std::slice::from_ref(&id));
     webgbt_tools::edit::undo(&config, &d.state, &id).unwrap();
     assert_eq!(read("notes.txt").unwrap(), "first line\nsecond line\nthird line\n");
     assert!(read("src/util.rs").is_err());
@@ -383,10 +397,18 @@ async fn a_plan_survives_the_chat_and_asks_for_proof() {
     assert!(reply.text.contains("No saved plan") && reply.text.contains("rs 1 "), "{}", reply.text);
     let plan = async |args: Value| d.allow("update_plan", args).await;
     let request = "Please greet the user by name.\nAlso add a test!";
-    assert_eq!(plan(json!({"folder": "demo", "goal": "Greeting", "add": ["Greet by name"]})).await.code, Some(ErrorCode::InvalidArguments), "the request is missing");
+    assert_eq!(
+        plan(json!({"folder": "demo", "goal": "Greeting", "add": ["Greet by name"]})).await.code,
+        Some(ErrorCode::InvalidArguments),
+        "the request is missing"
+    );
     let begun = plan(json!({"folder": "demo", "goal": "Greeting", "request": request, "add": ["Greet by name", "Add a test"]})).await;
     assert!(begun.text.contains("2 of 2 still open"), "{}", begun.text);
-    assert_eq!(plan(json!({"folder": "demo", "set": [{"id": 1, "state": "done"}]})).await.code, Some(ErrorCode::InvalidArguments), "no evidence");
+    assert_eq!(
+        plan(json!({"folder": "demo", "set": [{"id": 1, "state": "done"}]})).await.code,
+        Some(ErrorCode::InvalidArguments),
+        "no evidence"
+    );
     let fake = plan(json!({"folder": "demo", "set": [{"id": 1, "state": "done", "evidence": "op_123 passed"}]})).await;
     assert_eq!(fake.code, Some(ErrorCode::Conflict), "an invented operation is no proof");
     let program = if cfg!(windows) { "whoami" } else { "true" };

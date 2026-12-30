@@ -10,7 +10,10 @@ use webgbt_core::display;
 static RULES: LazyLock<Vec<(&[&str], Regex)>> = LazyLock::new(|| {
     let rule = |endings: &'static [&'static str], pattern: &str| (endings, Regex::new(pattern).expect("valid rule"));
     vec![
-        rule(&["rs"], r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:default\s+|unsafe\s+|async\s+|const\s+|extern\s+(?:\x22[^\x22]*\x22\s+)?)*(?:fn|struct|enum|trait|impl|mod|type|union|macro_rules!)\b"),
+        rule(
+            &["rs"],
+            r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:default\s+|unsafe\s+|async\s+|const\s+|extern\s+(?:\x22[^\x22]*\x22\s+)?)*(?:fn|struct|enum|trait|impl|mod|type|union|macro_rules!)\b",
+        ),
         rule(&["py", "pyi"], r"^\s*(?:async\s+)?(?:def|class)\s+\w"),
         rule(
             &["js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts", "vue", "svelte"],
@@ -21,9 +24,15 @@ static RULES: LazyLock<Vec<(&[&str], Regex)>> = LazyLock::new(|| {
             &["java", "kt", "kts", "cs", "scala", "swift", "dart"],
             r"^\s*(?:@\w+\s+)*(?:(?:public|private|protected|internal|static|final|abstract|sealed|open|override|data|partial|async|virtual|suspend|inline|fileprivate)\s+)*(?:(?:class|interface|enum|record|object|struct|protocol|extension|trait|namespace|fun|func|def)\s+\w|[\w<>\[\],.? ]+\s+\w+\s*\([^;]*\)\s*(?:throws [\w, .]+)?\{\s*$)",
         ),
-        rule(&["php"], r"^\s*(?:(?:abstract|final|public|private|protected|static|readonly)\s+)*(?:function|class|interface|trait|enum)\s+\w"),
+        rule(
+            &["php"],
+            r"^\s*(?:(?:abstract|final|public|private|protected|static|readonly)\s+)*(?:function|class|interface|trait|enum)\s+\w",
+        ),
         rule(&["rb"], r"^\s*(?:def|class|module)\s"),
-        rule(&["c", "h", "cc", "cpp", "cxx", "hpp", "hh"], r"^(?:(?:struct|class|enum|union|namespace|typedef|template)\b|[A-Za-z_][\w\s*&:<>,~]*\([^;]*\)\s*(?:const\s*)?\{?\s*$|#define\s+\w+\()"),
+        rule(
+            &["c", "h", "cc", "cpp", "cxx", "hpp", "hh"],
+            r"^(?:(?:struct|class|enum|union|namespace|typedef|template)\b|[A-Za-z_][\w\s*&:<>,~]*\([^;]*\)\s*(?:const\s*)?\{?\s*$|#define\s+\w+\()",
+        ),
         rule(&["md", "mdx"], r"^#{1,6}\s"),
         rule(&["toml", "ini", "cfg"], r"^\s*\["),
         rule(&["sql"], r"(?i)^\s*create\s"),
@@ -34,8 +43,9 @@ static RULES: LazyLock<Vec<(&[&str], Regex)>> = LazyLock::new(|| {
 });
 
 /// Words that begin a block and only look like a method.
-static NOT_A_METHOD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s*(?:\}?\s*else\s+)?(?:if|for|while|switch|catch|return|with|using|lock|foreach|function\s*\()\b").expect("valid"));
+static NOT_A_METHOD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*(?:\}?\s*else\s+)?(?:if|for|while|switch|catch|return|with|using|lock|foreach|function\s*\()\b").expect("valid")
+});
 
 pub fn supported(path: &Path) -> bool {
     rule_for(path).is_some()
@@ -79,14 +89,23 @@ mod tests {
 
     #[test]
     fn finds_declarations_and_not_control_flow() {
-        assert_eq!(lines("a.rs", "use x;\npub(crate) async fn a() {\n    if b {\n    let fn_ = 1;\nimpl X for Y {\n    fn c(&self);\n"), [2, 5, 6]);
+        assert_eq!(
+            lines("a.rs", "use x;\npub(crate) async fn a() {\n    if b {\n    let fn_ = 1;\nimpl X for Y {\n    fn c(&self);\n"),
+            [2, 5, 6]
+        );
         assert_eq!(lines("a.py", "import x\nclass A:\n    async def b(self):\n        define = 1\n"), [2, 3]);
         assert_eq!(
-            lines("a.ts", "import a\nexport async function b() {\nexport const c = async (x: number) => {\nclass D {\n  private e(x: string): void {\n    if (x) {\n    for (const y of x) {\n  }\nconst n = 5;\ninterface F {\n"),
+            lines(
+                "a.ts",
+                "import a\nexport async function b() {\nexport const c = async (x: number) => {\nclass D {\n  private e(x: string): void {\n    if (x) {\n    for (const y of x) {\n  }\nconst n = 5;\ninterface F {\n"
+            ),
             [2, 3, 4, 5, 10]
         );
         assert_eq!(lines("a.go", "package a\nfunc (s *S) B() {\n\tif x {\ntype C struct {\n"), [2, 4]);
-        assert_eq!(lines("A.java", "public class A {\n  public static void main(String[] a) {\n    while (x) {\n    int y = f(x);\n"), [1, 2]);
+        assert_eq!(
+            lines("A.java", "public class A {\n  public static void main(String[] a) {\n    while (x) {\n    int y = f(x);\n"),
+            [1, 2]
+        );
         assert_eq!(lines("a.c", "#include <x.h>\nstatic int f(int a)\n{\n  g(a);\n  if (a) {\nstruct s {\n"), [2, 6]);
         assert_eq!(lines("a.xyz", "fn a() {}"), Vec::<usize>::new());
     }

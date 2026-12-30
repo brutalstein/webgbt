@@ -232,7 +232,10 @@ fn apply(context: &Context, root: &str, args: Args) -> Result<Output, ToolError>
         (None, None) => return Err(conflict(format!("{root} has no plan yet. Begin one with goal, request and add."))),
         (None, Some(plan)) => plan,
         (Some(_), Some(old)) if old.open() > 0 && !args.replace => {
-            return Err(conflict(format!("There is a plan with open items. Continue it, or ask the user before you replace it.\n{}", old.render(false))));
+            return Err(conflict(format!(
+                "There is a plan with open items. Continue it, or ask the user before you replace it.\n{}",
+                old.render(false)
+            )));
         }
         (Some(goal), old) => {
             if let Some(old) = old {
@@ -261,7 +264,8 @@ fn apply(context: &Context, root: &str, args: Args) -> Result<Output, ToolError>
                 None => return Err(conflict(format!("Item {}: there is no operation {id} in this session.", change.id))),
             }
         }
-        let item = plan.items.iter_mut().find(|i| i.id == change.id).ok_or_else(|| conflict(format!("The plan has no item {}.", change.id)))?;
+        let item =
+            plan.items.iter_mut().find(|i| i.id == change.id).ok_or_else(|| conflict(format!("The plan has no item {}.", change.id)))?;
         item.state = change.state;
         item.evidence = tidy(&change.evidence);
         item.checked = checked;

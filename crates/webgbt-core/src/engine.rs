@@ -425,11 +425,8 @@ async fn drive(
     let phase = match approve(&engine, &operation, &config, asking).await {
         Ok(()) => {
             // The log must hold the start before anything can happen.
-            let started = engine.inner.audit.record(
-                "started",
-                &operation.id,
-                json!({ "connection": operation.connection, "tool": operation.tool }),
-            );
+            let started =
+                engine.inner.audit.record("started", &operation.id, json!({ "connection": operation.connection, "tool": operation.tool }));
             match started {
                 Err(problem) => Phase::failed(ErrorCode::Failed, problem),
                 Ok(()) => {
@@ -470,7 +467,10 @@ async fn approve(
     };
     engine.note(operation, "decided", json!({ "decision": decision }));
     if decision == Decision::Deny {
-        return Err(Phase::ended(Status::Denied, "The user declined this. Do not try it again another way; ask them what they want instead."));
+        return Err(Phase::ended(
+            Status::Denied,
+            "The user declined this. Do not try it again another way; ask them what they want instead.",
+        ));
     }
     // The configuration may have changed while the card was open.
     let grants = lock(&engine.inner.grants).clone();
@@ -653,7 +653,10 @@ fn reply(operation: &Operation, phase: &Phase, from_line: usize, max_bytes: usiz
             let (mut text, hidden) = budget::head_tail(&phase.text, max_bytes);
             truncated |= text.len() < phase.text.len();
             if let Some(line) = hidden {
-                text.push_str(&format!("\n[To read the hidden part: {WAIT_TOOL} with operation_id \"{}\" and from_line {line}]", operation.id));
+                text.push_str(&format!(
+                    "\n[To read the hidden part: {WAIT_TOOL} with operation_id \"{}\" and from_line {line}]",
+                    operation.id
+                ));
             }
             text
         }

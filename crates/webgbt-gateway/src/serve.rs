@@ -48,7 +48,9 @@ impl Running {
 pub async fn start(paths: &Paths) -> Result<Running, String> {
     let config = Config::load(&paths.config())?;
     let bind = async |port: u16, what: &str| {
-        TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.map_err(|e| format!("The {what} port {port} is not free ({e}). Is WebGBT already running?"))
+        TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .map_err(|e| format!("The {what} port {port} is not free ({e}). Is WebGBT already running?"))
     };
     // Taking the ports first also makes sure that only one WebGBT writes the log.
     let console_listener = bind(config.server.console_port, "console").await?;
@@ -80,7 +82,8 @@ fn mcp_router(engine: Engine, stop: CancellationToken) -> Router {
         .with_json_response(true)
         .with_cancellation_token(stop);
     let server = McpServer { backend: engine.clone() };
-    let mcp: StreamableHttpService<_, LocalSessionManager> = StreamableHttpService::new(move || Ok(server.clone()), Default::default(), config);
+    let mcp: StreamableHttpService<_, LocalSessionManager> =
+        StreamableHttpService::new(move || Ok(server.clone()), Default::default(), config);
     Router::new()
         .route_service("/mcp", mcp)
         .route("/bridge/tools", post(bridge_tools))
@@ -93,7 +96,11 @@ async fn bridge_tools(State(engine): State<Engine>) -> Json<Vec<ToolSpec>> {
     Json(engine.tools())
 }
 
-async fn bridge_call(State(engine): State<Engine>, Extension(connection): Extension<ConnectionName>, Json(call): Json<ToolCall>) -> Json<Reply> {
+async fn bridge_call(
+    State(engine): State<Engine>,
+    Extension(connection): Extension<ConnectionName>,
+    Json(call): Json<ToolCall>,
+) -> Json<Reply> {
     Json(engine.submit(&connection.0, call, SubmitOptions::default()).await)
 }
 

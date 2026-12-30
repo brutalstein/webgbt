@@ -32,7 +32,9 @@ impl Tool for ProjectOverview {
             name: "project_overview".into(),
             version: 1,
             title: "Project overview".into(),
-            description: "Start here. The layout of a folder, its languages, key files, recent changes, and the saved plan with what is still open.".into(),
+            description:
+                "Start here. The layout of a folder, its languages, key files, recent changes, and the saved plan with what is still open."
+                    .into(),
             input_schema: json!({
                 "type": "object",
                 "properties": { "path": { "type": "string", "description": "Folder name, like demo" } },
@@ -68,9 +70,27 @@ impl Tool for ProjectOverview {
 /// Files that say what a project is, most telling first.
 fn key_file(relative: &Path) -> Option<usize> {
     const NAMES: &[&str] = &[
-        "agents.md", "claude.md", "readme.md", "readme", "package.json", "cargo.toml", "pyproject.toml", "go.mod", "pom.xml", "build.gradle",
-        "build.gradle.kts", "composer.json", "gemfile", "requirements.txt", "cmakelists.txt", "makefile", "docker-compose.yml", "dockerfile",
-        "contributing.md", "architecture.md", "tsconfig.json",
+        "agents.md",
+        "claude.md",
+        "readme.md",
+        "readme",
+        "package.json",
+        "cargo.toml",
+        "pyproject.toml",
+        "go.mod",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "composer.json",
+        "gemfile",
+        "requirements.txt",
+        "cmakelists.txt",
+        "makefile",
+        "docker-compose.yml",
+        "dockerfile",
+        "contributing.md",
+        "architecture.md",
+        "tsconfig.json",
     ];
     let name = relative.file_name()?.to_string_lossy().to_lowercase();
     (relative.components().count() <= 2).then(|| NAMES.iter().position(|n| *n == name))?

@@ -225,8 +225,7 @@ async fn relay_submit(State(console): Shared, Json(body): Json<RelayText>) -> Re
     };
     let mut items = Vec::new();
     for request in requests {
-        let options =
-            SubmitOptions { always_ask: true, no_wait: true, rerun: body.rerun, request_name: Some(request.id.clone()) };
+        let options = SubmitOptions { always_ask: true, no_wait: true, rerun: body.rerun, request_name: Some(request.id.clone()) };
         let reply = console.engine.submit(RELAY, request.call(), options).await;
         items.push(item(&request.id, &reply));
     }
