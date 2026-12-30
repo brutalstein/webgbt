@@ -32,6 +32,7 @@ We do trust: the operating system, the user's own account, and the provider with
 ## Known gaps
 
 - **Edits plus tests is code execution.** When both are allowed for a session, the chat can write code and have the test command run it. Do this only in projects where you would run the chat's code anyway.
+- **The plan is a memory, and a memory can be poisoned.** Text in a file could talk a chat into saving a misleading note, which the next chat reads. The plan is shown on the console for that reason.
 - The results of finished operations are kept in memory and are lost when WebGBT stops.
 - **No sandbox.** An approved command has all of the user's rights, including the network and files outside the folder. Approve commands as you would type them.
 - **Redaction is pattern matching.** It misses secrets in unknown formats. It is a second line, not a promise.

@@ -32,12 +32,13 @@ fn read_spec(name: &str, title: &str, description: &str, properties: Value, requ
 
 /// Text of a file with secrets removed, or why it cannot be shown.
 pub fn load(dir: &Dir, place: &Place) -> Result<(String, String), ToolError> {
-    let file = dir.open(&place.real).map_err(|e| explain(&e, &place.root, &place.real))?;
-    let metadata = file.metadata().map_err(|e| explain(&e, &place.root, &place.real))?;
     let refuse = |code, text: &str| Err(ToolError::new(code, format!("{} {text}", place.shown())));
-    if metadata.is_dir() {
+    // Windows cannot open a folder like a file, and would only say "access denied".
+    if place.real.as_os_str().is_empty() || dir.metadata(&place.real).is_ok_and(|m| m.is_dir()) {
         return refuse(ErrorCode::InvalidArguments, "is a folder. Use list_dir.");
     }
+    let file = dir.open(&place.real).map_err(|e| explain(&e, &place.root, &place.real))?;
+    let metadata = file.metadata().map_err(|e| explain(&e, &place.root, &place.real))?;
     if !metadata.is_file() {
         return refuse(ErrorCode::InvalidArguments, "is not an ordinary file.");
     }
