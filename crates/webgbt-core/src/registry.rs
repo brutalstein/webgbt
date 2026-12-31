@@ -23,6 +23,10 @@ impl Registry {
         self.tools.get(name).cloned()
     }
 
+    pub fn stop(&self) {
+        self.tools.values().for_each(|tool| tool.stop());
+    }
+
     /// Tools that could do something under this configuration, in a stable order.
     pub fn available(&self, config: &Config) -> Vec<ToolSpec> {
         self.tools.values().filter(|tool| usable(tool.need(), config)).map(|tool| tool.spec()).collect()
@@ -34,5 +38,6 @@ pub fn usable(need: Need, config: &Config) -> bool {
         Need::Read => true,
         Need::Write => config.roots.iter().any(|root| root.write),
         Need::Command => config.roots.iter().any(|root| root.commands),
+        Need::Extensions => config.extensions,
     }
 }

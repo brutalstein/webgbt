@@ -6,7 +6,7 @@ use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use process_wrap::tokio::{CommandWrap, KillOnDrop};
+use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -34,15 +34,58 @@ struct Args {
     timeout_seconds: Option<u64>,
 }
 
+/// Everything needed to start one program.
 #[derive(Clone)]
-struct CommandPlan {
-    program: PathBuf,
+pub struct CommandPlan {
+    pub program: PathBuf,
     /// Size and time of the program file when it was shown to the user.
     stamp: Option<(u64, SystemTime)>,
-    args: Vec<String>,
-    cwd: PathBuf,
-    timeout: Duration,
-    env: Vec<(OsString, OsString)>,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub timeout: Duration,
+    pub env: Vec<(OsString, OsString)>,
+}
+
+impl CommandPlan {
+    /// `folder` limits where a relative program path may lead.
+    pub fn new(
+        program: &str,
+        args: Vec<String>,
+        cwd: &Path,
+        folder: &Root,
+        timeout: Duration,
+        env_pass: &[String],
+    ) -> Result<Self, ToolError> {
+        let program = find_program(program, cwd, folder)?;
+        Ok(Self { stamp: stamp(&program), program, args, cwd: cwd.into(), timeout, env: environment(env_pass, std::env::vars_os()) })
+    }
+
+    pub fn line(&self) -> String {
+        let program = self.program.to_string_lossy();
+        std::iter::once(program.as_ref()).chain(self.args.iter().map(String::as_str)).map(display::argument).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Start it so that it and everything it starts can be ended together.
+    pub fn spawn(&self, stdin: Stdio, stdout: Stdio, stderr: Stdio) -> Result<Box<dyn ChildWrapper>, ToolError> {
+        if stamp(&self.program) != self.stamp {
+            return Err(ToolError::new(ErrorCode::Conflict, "The program file changed after the request was made. Nothing was run."));
+        }
+        let mut command = CommandWrap::with_new(&self.program, |command| {
+            command.args(&self.args).current_dir(&self.cwd).env_clear().envs(self.env.iter().cloned());
+            command.stdin(stdin).stdout(stdout).stderr(stderr);
+        });
+        command.wrap(KillOnDrop);
+        #[cfg(unix)]
+        command.wrap(process_wrap::tokio::ProcessGroup::leader());
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.wrap(process_wrap::tokio::CreationFlags(CREATE_NO_WINDOW));
+            command.wrap(process_wrap::tokio::JobObject);
+        }
+        // Dropping `command` here closes our copies of the child's pipes.
+        command.spawn().map_err(|e| ToolError::new(ErrorCode::Failed, format!("The program could not be started: {e}")))
+    }
 }
 
 impl Tool for RunCommand {
@@ -264,31 +307,13 @@ fn environment(extra: &[String], current: impl Iterator<Item = (OsString, OsStri
     env
 }
 
-async fn execute(plan: &CommandPlan, context: Context) -> Result<Output, ToolError> {
-    if stamp(&plan.program) != plan.stamp {
-        return Err(ToolError::new(ErrorCode::Conflict, "The program file changed after the request was made. Nothing was run."));
-    }
-    let failed = |what: &str, e: std::io::Error| ToolError::new(ErrorCode::Failed, format!("{what}: {e}"));
+/// Run to the end and collect the output.
+pub async fn execute(plan: &CommandPlan, context: Context) -> Result<Output, ToolError> {
+    let failed = |e: std::io::Error| ToolError::new(ErrorCode::Failed, format!("Cannot capture output: {e}"));
     // One pipe for both streams keeps their real order.
-    let (reader, writer) = std::io::pipe().map_err(|e| failed("Cannot capture output", e))?;
-    let second = writer.try_clone().map_err(|e| failed("Cannot capture output", e))?;
-    let mut child = {
-        let mut command = CommandWrap::with_new(&plan.program, |command| {
-            command.args(&plan.args).current_dir(&plan.cwd).env_clear().envs(plan.env.iter().cloned());
-            command.stdin(Stdio::null()).stdout(writer).stderr(second);
-        });
-        command.wrap(KillOnDrop);
-        #[cfg(unix)]
-        command.wrap(process_wrap::tokio::ProcessGroup::leader());
-        #[cfg(windows)]
-        {
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.wrap(process_wrap::tokio::CreationFlags(CREATE_NO_WINDOW));
-            command.wrap(process_wrap::tokio::JobObject);
-        }
-        // Dropping `command` afterwards closes our copies of the pipe.
-        command.spawn().map_err(|e| failed("The program could not be started", e))?
-    };
+    let (reader, writer) = std::io::pipe().map_err(failed)?;
+    let second = writer.try_clone().map_err(failed)?;
+    let mut child = plan.spawn(Stdio::null(), writer.into(), second.into())?;
     let started = Instant::now();
     let capture = Arc::new(Mutex::new(Capture::default()));
     let (closed, mut end) = tokio::sync::oneshot::channel::<()>();

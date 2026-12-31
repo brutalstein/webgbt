@@ -45,7 +45,13 @@ impl Grant {
 /// Edits can be allowed for a session because each one can be undone. Files that
 /// other programs run by themselves are the exception and always ask.
 pub fn can_grant(capability: &Capability) -> bool {
-    matches!(capability, Capability::Read { .. } | Capability::Write { runs_code: false, .. } | Capability::Command { .. })
+    matches!(
+        capability,
+        Capability::Read { .. }
+            | Capability::Write { runs_code: false, .. }
+            | Capability::Command { .. }
+            | Capability::ExtensionTool { .. }
+    )
 }
 
 /// `always_ask` is set by lanes where the person's approval is part of the lane.
@@ -66,7 +72,14 @@ pub fn evaluate(config: &Config, grants: &[Grant], connection: &str, capability:
             _ => {}
         }
     }
-    if *capability == Capability::ListRoots {
+    let extending = matches!(
+        capability,
+        Capability::SeeExtensions | Capability::Download { .. } | Capability::EnableExtension { .. } | Capability::ExtensionTool { .. }
+    );
+    if extending && !config.extensions {
+        return Verdict::Deny("Extensions are switched off. The user can allow them with `webgbt extensions on`.".into());
+    }
+    if matches!(capability, Capability::ListRoots | Capability::SeeExtensions) {
         return Verdict::Allow;
     }
     if always_ask {

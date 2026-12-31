@@ -159,6 +159,9 @@ impl Engine {
                     eprintln!("{problem}. All access is closed until it is fixed.");
                     Config::default()
                 });
+                if !config.extensions {
+                    inner.registry.stop();
+                }
                 *inner.config.write().unwrap_or_else(|e| e.into_inner()) = Loaded { config: Arc::new(config), modified: now };
                 inner.changed();
             }
@@ -174,6 +177,11 @@ impl Engine {
 
     pub fn revision(&self) -> watch::Receiver<u64> {
         self.inner.revision.subscribe()
+    }
+
+    /// Log something a person did on the console.
+    pub fn record(&self, event: &str, subject: &str) {
+        let _ = self.inner.audit.record(event, "", json!({ "subject": subject }));
     }
 
     /// Tell the console that something outside the engine changed.
@@ -197,6 +205,7 @@ impl Engine {
                 operation.cancel.cancel();
             }
             lock(&self.inner.grants).clear();
+            self.inner.registry.stop();
         }
         let _ = self.inner.audit.record(if paused { "paused" } else { "resumed" }, "", json!({}));
         self.inner.changed();
@@ -382,6 +391,7 @@ impl Engine {
                         format!("run {} in {cwd}", argv.iter().map(|a| display::argument(a)).collect::<Vec<_>>().join(" "))
                     }
                     Capability::AnyCommand { root } => format!("run any command in {root}"),
+                    Capability::ExtensionTool { tool, .. } => format!("use {tool}"),
                     other => other.kind().to_string(),
                 },
             })

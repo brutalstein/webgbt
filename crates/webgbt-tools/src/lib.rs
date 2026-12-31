@@ -1,10 +1,10 @@
 //! Built-in tools: files, search, edits and commands.
 
-mod command;
+pub mod command;
 pub mod edit;
 mod outline;
 mod overview;
-mod paths;
+pub mod paths;
 pub mod plan;
 mod read;
 mod search;
@@ -27,11 +27,11 @@ pub fn registry() -> Registry {
 use serde::de::DeserializeOwned;
 use webgbt_protocol::{ErrorCode, ToolError};
 
-fn parse<T: DeserializeOwned>(args: serde_json::Value) -> Result<T, ToolError> {
+pub fn parse<T: DeserializeOwned>(args: serde_json::Value) -> Result<T, ToolError> {
     let args = if args.is_null() { serde_json::json!({}) } else { args };
     serde_json::from_value(args).map_err(|error| ToolError::new(ErrorCode::InvalidArguments, error.to_string()))
 }
 
-fn blocking_failed() -> ToolError {
+pub fn blocking_failed() -> ToolError {
     ToolError::new(ErrorCode::Failed, "The tool failed unexpectedly.")
 }

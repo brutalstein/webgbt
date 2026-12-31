@@ -96,7 +96,7 @@ fn describe(tool: ToolSpec) -> rmcp::model::Tool {
         Some(tool.read_only),
         (!tool.read_only).then_some(tool.destructive),
         None,
-        Some(tool.name == "run_command"),
+        Some(matches!(tool.name.as_str(), "run_command" | "call_tool" | "install_extension" | "enable_extension")),
     );
     rmcp::model::Tool::new(tool.name, tool.description, Arc::new(schema)).with_annotations(annotations)
 }

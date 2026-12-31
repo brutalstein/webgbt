@@ -14,7 +14,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use webgbt_core::policy::Decision;
-use webgbt_core::{Engine, SubmitOptions, constant_time_eq, random_hex};
+use webgbt_core::{Config, Engine, Paths, SubmitOptions, constant_time_eq, random_hex};
+use webgbt_extensions::Hub;
 use webgbt_protocol::{Reply, relay};
 
 use crate::serve::{host_allowed, plain};
@@ -26,7 +27,9 @@ const SHOWN_OPERATIONS: usize = 60;
 
 pub struct Console {
     engine: Engine,
+    paths: Paths,
     tunnel: Arc<TunnelControl>,
+    extensions: Arc<Hub>,
     port: u16,
     codes: Mutex<Vec<(String, Instant)>>,
     /// Secrets of open pages. Only ever in memory: a file could be read by a tool.
@@ -36,8 +39,8 @@ pub struct Console {
 type Shared = State<Arc<Console>>;
 
 impl Console {
-    pub fn new(engine: Engine, tunnel: Arc<TunnelControl>, port: u16) -> Self {
-        Self { engine, tunnel, port, codes: Mutex::default(), sessions: Mutex::default() }
+    pub fn new(engine: Engine, paths: Paths, tunnel: Arc<TunnelControl>, extensions: Arc<Hub>, port: u16) -> Self {
+        Self { engine, paths, tunnel, extensions, port, codes: Mutex::default(), sessions: Mutex::default() }
     }
 
     /// A code that opens the console once, within two minutes.
@@ -72,6 +75,7 @@ pub fn router(console: Arc<Console>) -> Router {
         .route("/api/pause", post(pause))
         .route("/api/undo", post(undo))
         .route("/api/tunnel", post(tunnel))
+        .route("/api/extensions", post(extensions))
         .route("/api/primer", get(primer))
         .route("/api/relay", post(relay_submit))
         .route("/api/result", post(relay_result))
@@ -155,6 +159,7 @@ async fn state(State(console): Shared, Query(query): Query<Since>) -> Json<Value
         "operations": operations,
         "grants": console.engine.grants(),
         "tunnel": console.tunnel.view(),
+        "extensions": json!({ "on": config.extensions, "installed": installed(&console.extensions) }),
         "undoable": webgbt_tools::edit::undoable(console.engine.state()),
         "plans": config.roots.iter().filter_map(|r| Some(json!({ "folder": r.name, "plan": webgbt_tools::plan::load(console.engine.state(), &r.name)? }))).collect::<Vec<_>>(),
         "folders": config.roots.iter().map(|r| json!({ "name": r.name, "path": r.path, "write": r.write, "commands": r.commands })).collect::<Vec<_>>(),
@@ -222,6 +227,47 @@ async fn tunnel(State(console): Shared, Json(body): Json<TunnelSettings>) -> Res
         Some(id) => console.tunnel.connect(&id, &body.key),
         None => console.tunnel.disconnect(),
     })
+}
+
+fn installed(hub: &Hub) -> Vec<Value> {
+    let view = |e: webgbt_extensions::store::Extension| {
+        json!({
+            "name": e.name, "source": e.source, "commit": e.commit, "enabled": e.enabled, "running": hub.running(&e.name),
+            "tools": e.tools.len(), "skills": e.skills.len(),
+        })
+    };
+    hub.store.list().into_iter().map(view).collect()
+}
+
+#[derive(Deserialize)]
+struct Extending {
+    on: Option<bool>,
+    remove: Option<String>,
+}
+
+/// Switch extensions on or off, or remove one.
+async fn extensions(State(console): Shared, Json(body): Json<Extending>) -> Response {
+    let change = async {
+        if let Some(on) = body.on {
+            let mut config = Config::load(&console.paths.config())?;
+            config.extensions = on;
+            config.save(&console.paths.config())?;
+            if !on {
+                console.extensions.stop(None);
+            }
+        }
+        if let Some(name) = body.remove {
+            console.extensions.stop(Some(&name));
+            // Windows lets go of the files only once the programs have ended.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            console.extensions.store.remove(&name)?;
+            console.engine.record("extension_removed", &name);
+        }
+        Ok(())
+    };
+    let result = change.await;
+    console.engine.touch();
+    answer(result)
 }
 
 async fn primer(State(console): Shared) -> Json<Value> {

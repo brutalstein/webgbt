@@ -47,6 +47,9 @@ enum Command {
     },
     /// Take a chat's key away
     Disconnect { name: String },
+    /// Skills, plugins and MCP servers that a chat may install with your approval
+    #[command(subcommand)]
+    Extensions(Extensions),
     /// Allow or remove the host name of a tunnel
     #[command(subcommand)]
     Host(Host),
@@ -79,6 +82,17 @@ enum Folder {
         name: String,
     },
     List,
+}
+
+#[derive(Subcommand)]
+enum Extensions {
+    /// Let chats ask to install and use extensions
+    On,
+    Off,
+    List,
+    Remove {
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -166,6 +180,32 @@ async fn run(command: Command) -> Result<(), String> {
                 config.connections.retain(|c| c.name != name);
                 Ok(())
             })
+        }
+        Command::Extensions(what) => {
+            let store = webgbt_extensions::store::Store::new(&paths.state());
+            match what {
+                Extensions::On => {
+                    change(&paths, |config| {
+                        config.extensions = true;
+                        Ok(())
+                    })?;
+                    println!("On. Chats see the new tools after they refresh their tool list.");
+                    println!("Each download and each program still asks you first. Programs of others run with your own rights.");
+                    Ok(())
+                }
+                Extensions::Off => change(&paths, |config| {
+                    config.extensions = false;
+                    Ok(())
+                }),
+                Extensions::List => {
+                    for e in store.list() {
+                        let state = if e.enabled { "enabled" } else { "not enabled" };
+                        println!("{}  {state}  {} tools, {} skills  {} {}", e.name, e.tools.len(), e.skills.len(), e.source, e.commit);
+                    }
+                    Ok(())
+                }
+                Extensions::Remove { name } => store.remove(&name),
+            }
         }
         Command::Host(Host::Add { name }) => {
             let name = name.trim_start_matches("https://").trim_end_matches('/').to_lowercase();

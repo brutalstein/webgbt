@@ -24,6 +24,10 @@ We do trust: the operating system, the user's own account, and the provider with
 | T8 | Someone finds the tunnel address | A 256-bit key is needed; only the MCP port may be tunnelled; approvals are on the other port | `gate.test.mjs` |
 | T15 | The tunnel program is replaced on its way here | Fixed version, SHA-256 in our source, refused on any difference; the user's own installation is used where there is one | `tunnel.rs` |
 | T16 | The OpenAI key leaks | It may only use tunnels; private file; passed in the environment, never on a command line; removed on disconnect | `tunnel.test.mjs` |
+| T17 | A repository runs code while it is fetched | https only; hooks, links, submodules, credential helpers and file filters of large files off; nothing in it is started | `fetch.rs`, `extensions.rs` |
+| T18 | An installed tool changes after it was approved | The approval is bound to a hash of its definition | `extensions.rs` |
+| T19 | A skill's file path leads out of its folder | Same handle-based rules as opened folders | `extensions.rs` |
+| T20 | Injected text makes the chat install something | Off by default; fetching and enabling each show the address or commands and ask; never granted for a session | `extensions.rs` |
 | T9 | A connection approves its own request | Connection keys are refused by the console, the console secret is only in memory | `gate.test.mjs` |
 | T10 | Keys leak through the environment of a command | Environment rebuilt from a short allowlist | `security.rs` |
 | T11 | A retry runs a command twice | ADR 6 | `engine.rs` |
@@ -38,6 +42,7 @@ We do trust: the operating system, the user's own account, and the provider with
 - **Everyone who may use the plugin in the ChatGPT workspace can send requests.** They wait for approval on this computer, but a session permission does not tell people apart. Do not share the plugin with the workspace.
 - **The plan is a memory, and a memory can be poisoned.** Text in a file could talk a chat into saving a misleading note, which the next chat reads. The plan is shown on the console for that reason.
 - The results of finished operations are kept in memory and are lost when WebGBT stops.
+- **Extensions are code and instructions of strangers.** Enabled servers run with the user's rights, and `npx`-style servers can fetch different code at each start. A skill can tell the chat to do harmful things; those still need approval.
 - **No sandbox.** An approved command has all of the user's rights, including the network and files outside the folder. Approve commands as you would type them.
 - **Redaction is pattern matching.** It misses secrets in unknown formats. It is a second line, not a promise.
 - **The log shows tampering, not deletion of its end.** Someone with write access can cut off the newest entries.

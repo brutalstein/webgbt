@@ -55,6 +55,19 @@ For Claude and Mistral, run `webgbt connect claude` (or `mistral`) and follow th
 | `edit_files` | Make several edits as one change, which you can undo |
 | `run_command` | Run a program. Long ones keep running after the chat's call ends |
 
+## Extensions
+
+A chat can install MCP servers, skills and plugins for you, for example "install the skills of github.com/owner/repo". Switch it on with **Allow extensions** on the page or `webgbt extensions on`.
+
+| Tool | For |
+| --- | --- |
+| `install_extension` | Fetch a public repository and say what is in it. Runs nothing |
+| `enable_extension` | Run its set-up, start its servers. You see and approve every command |
+| `find_tools`, `call_tool` | Find an installed tool and use it. Each tool asks once per use or per session |
+| `use_skill` | Read a skill's instructions and files |
+
+It reads `.mcp.json`, Claude plugins and `SKILL.md` as they are. Hooks, agents, servers on the internet and private repositories are not supported. **Installed programs run with your own rights**, so enable only what you trust. [How it works and why](docs/adr/0008-extensions.md).
+
 ## What protects you
 
 - Nothing is open until you open it. Your home folder and whole drives cannot be opened.

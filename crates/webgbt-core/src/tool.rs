@@ -18,6 +18,7 @@ pub enum Need {
     Read,
     Write,
     Command,
+    Extensions,
 }
 
 /// The exact permission one call needs.
@@ -42,12 +43,31 @@ pub enum Capability {
     AnyCommand {
         root: String,
     },
+    /// Names of installed extensions, their tools and their files.
+    SeeExtensions,
+    /// Fetch an extension. Runs nothing.
+    Download {
+        source: String,
+    },
+    /// Run an extension's set-up and start its servers.
+    EnableExtension {
+        name: String,
+    },
+    /// `definition` is a hash, so that a changed tool needs a new answer.
+    ExtensionTool {
+        tool: String,
+        definition: String,
+    },
 }
 
 impl Capability {
     pub fn root(&self) -> Option<&str> {
         match self {
-            Capability::ListRoots => None,
+            Capability::ListRoots
+            | Capability::SeeExtensions
+            | Capability::Download { .. }
+            | Capability::EnableExtension { .. }
+            | Capability::ExtensionTool { .. } => None,
             Capability::Read { root }
             | Capability::Write { root, .. }
             | Capability::Command { root, .. }
@@ -62,6 +82,10 @@ impl Capability {
             Capability::Write { .. } => "write",
             Capability::Command { .. } => "command",
             Capability::AnyCommand { .. } => "any_command",
+            Capability::SeeExtensions => "see_extensions",
+            Capability::Download { .. } => "download",
+            Capability::EnableExtension { .. } => "enable_extension",
+            Capability::ExtensionTool { .. } => "extension_tool",
         }
     }
 }
@@ -99,6 +123,7 @@ pub struct Output {
 /// Looks up how an operation ended.
 pub type Outcome = Arc<dyn Fn(&str) -> Option<Status> + Send + Sync>;
 
+#[derive(Clone)]
 pub struct Context {
     pub config: Arc<Config>,
     pub cancel: CancellationToken,
@@ -122,4 +147,7 @@ pub trait Tool: Send + Sync + 'static {
 
     /// Carry out a plan this tool made. Must stop soon after `context.cancel`.
     fn run<'a>(&'a self, context: Context, plan: &'a Plan) -> RunFuture<'a>;
+
+    /// End whatever the tool keeps running between calls.
+    fn stop(&self) {}
 }

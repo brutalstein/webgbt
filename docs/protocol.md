@@ -24,6 +24,13 @@ Standard [Model Context Protocol](https://modelcontextprotocol.io/specification/
 | `edit_files` | `edits`: list of `path`, `old_text`, `new_text` (empty `old_text` creates a file) | no |
 | `run_command` | `cwd`, `program`, `args?`, `timeout_seconds?` | no |
 | `wait_operation` | `operation_id`, `from_line?` | yes |
+| `find_tools` ¹ | `query?` | yes |
+| `use_skill` ¹ | `skill`, `file?` | yes |
+| `call_tool` ¹ | `tool`: `extension/server/tool`, `arguments?` | no |
+| `install_extension` ¹ | `source`, `folder?`, `name?` | no |
+| `enable_extension` ¹ | `name`, `setup?`: list of `program`, `args?`; `servers?`: list of `name?`, `program`, `args?`, `env?` (names only) | no |
+
+¹ Only when the user switched extensions on ([ADR 8](adr/0008-extensions.md)).
 
 Paths start with the folder's name: `demo/src/main.rs`.
 

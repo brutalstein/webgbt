@@ -31,6 +31,9 @@ const WORDS = {
     plugin1: "Press +, then Add custom MCP server. Name it WebGBT.", plugin2: "Connection: Tunnel. Choose your tunnel, or paste its ID.",
     plugin3: "Authentication: No authentication. The key of this computer already protects it.", plugin4: "Tick the risk notice, press Create as a plugin, then install it.",
     plugin5: "In a new chat, type @ and choose WebGBT, then write what you want.", copyId: "Copy the tunnel ID", disconnect: "Disconnect", change: "Change the tunnel or key",
+    extensions: "Extensions", extensionsHint: "Let a chat install MCP servers, skills and plugins from a repository you name. Every download and every program asks you first. Programs made by others run with your own rights.",
+    turnOn: "Allow extensions", turnOff: "Switch off", noExtensions: "Nothing is installed. Ask the chat, for example: install the skills of github.com/owner/repo.", refreshTools: "If ChatGPT does not see the new tools, press Refresh in the plugin's settings.",
+    notEnabled: "not enabled", tools: "tools", skills: "skills", remove: "Remove", byHand: "added by hand", sessionTool: "Allow this tool until I close WebGBT",
     folders: "Folders", grants: "Allowed for now", open: "open", of: "of", undoFailed: "Not undone: ",
     awaiting_approval: "waiting", running: "running", ok: "done", error: "failed", denied: "declined", cancelled: "stopped", expired: "expired",
   },
@@ -62,6 +65,9 @@ const WORDS = {
     plugin1: "+ düğmesine, sonra Add custom MCP server'a bas. Adına WebGBT yaz.", plugin2: "Connection: Tunnel. Tünelini seç ya da kimliğini yapıştır.",
     plugin3: "Authentication: No authentication. Bağlantıyı bu bilgisayarın anahtarı zaten koruyor.", plugin4: "Risk uyarısını işaretle, Create as a plugin'e bas, sonra eklentiyi yükle.",
     plugin5: "Yeni bir sohbette @ yazıp WebGBT'yi seç ve ne istediğini yaz.", copyId: "Tünel kimliğini kopyala", disconnect: "Bağlantıyı kes", change: "Tüneli veya anahtarı değiştir",
+    extensions: "Eklentiler", extensionsHint: "Sohbet, adını verdiğin bir depodan MCP sunucusu, beceri ve eklenti kurabilsin. Her indirme ve her program önce sana sorar. Başkalarının programları senin yetkilerinle çalışır.",
+    turnOn: "Eklentilere izin ver", turnOff: "Kapat", noExtensions: "Kurulu bir şey yok. Sohbete söyleyebilirsin, örneğin: github.com/sahip/depo içindeki becerileri kur.", refreshTools: "ChatGPT yeni araçları görmezse eklentinin ayarlarında Refresh'e bas.",
+    notEnabled: "açık değil", tools: "araç", skills: "beceri", remove: "Kaldır", byHand: "elle eklendi", sessionTool: "WebGBT kapanana kadar bu araca izin ver",
     folders: "Klasörler", grants: "Şimdilik izin verilenler", open: "açık", of: "/", undoFailed: "Geri alınamadı: ",
     awaiting_approval: "bekliyor", running: "çalışıyor", ok: "bitti", error: "hata", denied: "reddedildi", cancelled: "durduruldu", expired: "süresi doldu",
   },
@@ -142,7 +148,7 @@ function requestCard(op) {
   for (const warning of op.warnings) card.append(make("p", { kind: "warning", text: `⚠ ${warning}` }));
   const row = make("div", { kind: "row" }, button(t("once"), () => decide(op.id, "once"), "primary"), button(t("deny"), () => decide(op.id, "deny")));
   if (op.can_allow_session) {
-    const words = { read: "sessionRead", write: "sessionWrite", command: "sessionCommand" }[op.capability];
+    const words = { read: "sessionRead", write: "sessionWrite", command: "sessionCommand", extension_tool: "sessionTool" }[op.capability];
     row.append(button(t(words), () => decide(op.id, "session")));
   }
   card.append(row);
@@ -205,6 +211,22 @@ function showAccess(state) {
   const box = $("access");
   box.replaceChildren(folders.length ? make("ul", {}, ...folders) : make("p", { kind: "quiet", text: t("noFolders") }));
   if (grants.length) box.append(make("h2", { text: t("grants") }), make("ul", {}, ...grants));
+}
+
+function showExtensions({ on, installed }) {
+  const change = (body) => () => api("/api/extensions", body).catch((e) => notice(e.message));
+  const box = $("extensions");
+  const list = installed.map((e) => {
+    const parts = e.enabled ? `${e.tools} ${t("tools")}, ${e.skills} ${t("skills")}` : t("notEnabled");
+    const from = e.source ? `${e.source} · ${e.commit.slice(0, 10)}` : t("byHand");
+    return make("li", {}, make("span", { kind: "grow", text: e.name }, make("small", { text: from })), make("span", { kind: "quiet", text: parts }), button(t("remove"), change({ remove: e.name }), "small"));
+  });
+  box.replaceChildren(make("h2", { text: t("extensions") }));
+  if (!on) box.append(make("p", { kind: "hint", text: t("extensionsHint") }));
+  if (list.length) box.append(make("ul", {}, ...list));
+  else if (on) box.append(make("p", { kind: "quiet", text: t("noExtensions") }));
+  if (on) box.append(make("p", { kind: "quiet", text: t("refreshTools") }));
+  box.append(make("div", { kind: "row" }, button(t(on ? "turnOff" : "turnOn"), change({ on: !on }), on ? "small" : "")));
 }
 
 const MARKS = { todo: "○", doing: "◐", done: "✓", dropped: "–" };
@@ -350,6 +372,7 @@ function show(state) {
   showWaiting(state.operations);
   showActivity(state.operations, state.undoable);
   showAccess(state);
+  showExtensions(state.extensions);
   showTunnel(state.tunnel);
   showPlans(state.plans);
 }

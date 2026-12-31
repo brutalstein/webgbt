@@ -86,6 +86,20 @@ describe("the console page", () => {
     await page.find("the form again", () => page.document.querySelector("#chatgpt .hint"));
   });
 
+  test("extensions are switched on, used through MCP and removed from the page", async () => {
+    (await page.buttonNamed("Allow extensions")).click();
+    await page.buttonNamed("Switch off");
+    const w2 = w.api("/api/relay", { text: "```webgbt\n" + JSON.stringify({ v: 1, id: "x", tool: "enable_extension", args: { name: "mine", servers: [{ program: "node", args: [join(import.meta.dirname, "small-server.mjs")] }] } }) + "\n```" });
+    await w2;
+    const card = await w.answer("once", (o) => o.tool === "enable_extension");
+    assert.equal(card.capability, "enable_extension");
+    await page.find("the extension", () => page.document.getElementById("extensions").textContent.includes("1 tools"));
+    (await page.buttonNamed("Remove")).click();
+    await page.find("an empty list", () => page.document.getElementById("extensions").textContent.includes("Nothing is installed"));
+    (await page.buttonNamed("Switch off")).click();
+    await page.buttonNamed("Allow extensions");
+  });
+
   test("a command shows its warning, and declining it runs nothing", async () => {
     await paste({ id: "3", tool: "run_command", args: { cwd: "demo", program: "node", args: ["-e", "require('fs').writeFileSync('x','')"] } });
     await page.find("the warnings", () => page.document.querySelectorAll(".request .warning").length === 2);

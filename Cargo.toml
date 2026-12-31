@@ -13,6 +13,7 @@ repository = "https://github.com/brutalstein/webgbt"
 webgbt-protocol = { path = "crates/webgbt-protocol" }
 webgbt-core = { path = "crates/webgbt-core" }
 webgbt-tools = { path = "crates/webgbt-tools" }
+webgbt-extensions = { path = "crates/webgbt-extensions" }
 webgbt-gateway = { path = "crates/webgbt-gateway" }
 
 serde = { version = "1", features = ["derive"] }

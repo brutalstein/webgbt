@@ -59,9 +59,11 @@ pub async fn start(paths: &Paths) -> Result<Running, String> {
     let console_address = console_listener.local_addr().map_err(|e| e.to_string())?;
     let mcp_address = mcp_listener.local_addr().map_err(|e| e.to_string())?;
 
-    let engine = Engine::new(webgbt_tools::registry(), config, Some(paths.config()), paths.state(), Audit::open(&paths.audit())?);
+    let mut registry = webgbt_tools::registry();
+    let extensions = webgbt_extensions::register(&mut registry, &paths.state());
+    let engine = Engine::new(registry, config, Some(paths.config()), paths.state(), Audit::open(&paths.audit())?);
     let tunnel = Arc::new(TunnelControl::new(engine.clone(), paths.clone()));
-    let console = Arc::new(Console::new(engine.clone(), tunnel.clone(), console_address.port()));
+    let console = Arc::new(Console::new(engine.clone(), paths.clone(), tunnel.clone(), extensions, console_address.port()));
     let stop = CancellationToken::new();
     let serve = |listener: TcpListener, router: Router| {
         let stop = stop.clone();

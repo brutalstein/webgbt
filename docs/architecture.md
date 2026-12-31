@@ -29,10 +29,10 @@ WebGBT is one local daemon. Every way a chat can reach it (a *lane*) ends in the
 | Execution engine | `webgbt-tools::command` | Working: direct program start, scrubbed environment, process-tree kill |
 | Transport layer | `webgbt-gateway` | Working: MCP over HTTP, MCP over stdio, relay |
 | Provider adapter SDK | `providers/*.json` | Working for the official and relay lanes: adding a provider is a data file |
-| Plugin SDK | `webgbt_core::tool::Tool` | In-process trait only. Out-of-process plugins planned as upstream MCP servers |
+| Plugin SDK | `webgbt-extensions`, `webgbt_core::tool::Tool` | Working: MCP servers, skills and plugins from a repository ([ADR 8](adr/0008-extensions.md)). Built-in tools implement one trait |
 | Browser integration | none | Deliberately not in 0.1, see [ADR 2](adr/0002-no-page-automation.md) |
 
-Dependencies point one way: `cli → gateway → tools → core → protocol`. The core knows no provider, no HTTP and no MCP type.
+Dependencies point one way: `cli → gateway → extensions → tools → core → protocol`. The core knows no provider, no HTTP and no MCP type.
 
 ## Life of a call
 

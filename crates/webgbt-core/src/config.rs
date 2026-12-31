@@ -11,6 +11,9 @@ pub const DEFAULT_MCP_PORT: u16 = 7421;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub version: u32,
+    /// Whether a chat may ask to install skills, plugins and MCP servers.
+    #[serde(default)]
+    pub extensions: bool,
     #[serde(default)]
     pub server: Server,
     #[serde(default)]
@@ -103,7 +106,15 @@ impl Default for Limits {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { version: 1, server: Server::default(), limits: Limits::default(), tunnel: None, roots: Vec::new(), connections: Vec::new() }
+        Self {
+            version: 1,
+            extensions: false,
+            server: Server::default(),
+            limits: Limits::default(),
+            tunnel: None,
+            roots: Vec::new(),
+            connections: Vec::new(),
+        }
     }
 }
 
