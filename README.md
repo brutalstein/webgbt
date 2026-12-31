@@ -67,7 +67,7 @@ webgbt serve --full-access
 
 Every folder on every drive is then open under its ordinary path, and edits, commands and extensions run without a question. It stays on until you press **Ask me again** on the page or run `webgbt full-access off`.
 
-**Know what you give up:** whatever the chat reads, a web page or a file, could contain text that makes it run a command, and nobody stands in between. Everyone who may use your plugin could run commands too, so do not share it with your ChatGPT workspace. The connection itself stays closed to others, every call is logged, and edits can be undone. ChatGPT may still ask for its own confirmation of actions that change something; that is ChatGPT's setting, and WebGBT tells it truthfully which tools do. [Details](docs/adr/0009-full-access.md).
+**Know what you give up:** whatever the chat reads, a web page or a file, could contain text that makes it run a command, and nobody stands in between. Everyone who may use your plugin could run commands too, so do not share it with your ChatGPT workspace. The connection itself stays closed to others, every call is logged, and edits can be undone. ChatGPT asks for its own confirmation of actions that change something. That is its setting, not ours: in the app's permissions there, *Allow all actions* is [reported](https://designerbox.ai/blog/chatgpt-mcp/) to end the questions, and a workspace admin can rule it out. WebGBT tells ChatGPT truthfully which tools change things. [Details](docs/adr/0009-full-access.md).
 
 ## What the chat can do
 

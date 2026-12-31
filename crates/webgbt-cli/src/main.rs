@@ -387,6 +387,9 @@ async fn serve(paths: &Paths, browser: bool) -> Result<(), String> {
     println!("WebGBT is running. Approve requests here:\n\n  {link}\n");
     println!("The link works once. Press Enter for a new one, Ctrl+C to stop.");
     println!("MCP address for connections: http://{}/mcp", running.mcp_address);
+    if running.engine.config().full_access {
+        println!("Full access is ON: every folder is open and nothing asks. `webgbt full-access off` ends it.");
+    }
     if browser {
         open_browser(&link);
     }
