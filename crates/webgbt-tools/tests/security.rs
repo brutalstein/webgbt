@@ -165,7 +165,20 @@ async fn t3_keys_inside_ordinary_files_are_removed_everywhere() {
 async fn t4_commands_and_edits_are_off_by_default() {
     let d = desk_with(false, false, Limits::default());
     let names: Vec<String> = d.engine.tools().into_iter().map(|t| t.name).collect();
-    assert_eq!(names, ["list_dir", "project_overview", "read_file", "search", "update_plan", "wait_operation"]);
+    assert_eq!(
+        names,
+        [
+            "list_dir",
+            "project_overview",
+            "read_file",
+            "search",
+            "update_plan",
+            "read_many",
+            "wait_operation",
+            "list_operations",
+            "stop_operation"
+        ]
+    );
     let run = d.allow("run_command", json!({"cwd": "demo", "program": "whoami"})).await;
     assert_eq!(run.code, Some(ErrorCode::NotPermitted));
     let edit = json!({"edits": [{"path": "demo/notes.txt", "old_text": "first", "new_text": "x"}]});

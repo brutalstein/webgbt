@@ -4,7 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, chmodSync, copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -19,7 +19,7 @@ async function freePort() {
   return port;
 }
 
-export async function start({ write = true, commands = true, connections = ["generic"], limits = "" } = {}) {
+export async function start({ write = true, commands = true, connections = ["generic"], limits = "", serve = [], path = "" } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "webgbt-e2e-")));
   const home = join(base, "home");
   const project = join(base, "project");
@@ -31,13 +31,17 @@ export async function start({ write = true, commands = true, connections = ["gen
   const [consolePort, mcpPort] = [await freePort(), await freePort()];
   writeFileSync(join(home, "config.toml"), `version = 1\n[server]\nconsole_port = ${consolePort}\nmcp_port = ${mcpPort}\n${limits}`);
   const env = { ...process.env, WEBGBT_HOME: home };
+  if (path) {
+    const name = Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+    env[name] = path + delimiter + env[name];
+  }
   const cli = (...args) => execFileSync(PROGRAM, args, { env, encoding: "utf8" });
   const flags = [write && "--write", commands && "--commands"].filter(Boolean);
   cli("folder", "add", "demo", project, ...flags);
   const keys = {};
   for (const name of connections) keys[name] = /wgbt_[0-9a-f]+/.exec(cli("connect", name))?.[0];
 
-  const child = spawn(PROGRAM, ["serve", "--no-browser"], { env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(PROGRAM, ["serve", "--no-browser", ...serve], { env, stdio: ["pipe", "pipe", "pipe"] });
   let output = "";
   child.stderr.on("data", (d) => { output += d; });
   const link = await new Promise((done, fail) => {

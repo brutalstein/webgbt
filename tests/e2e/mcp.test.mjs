@@ -38,8 +38,8 @@ for (const [name, open] of Object.entries(lanes)) {
     test("tools are listed with honest marks", async () => {
       const { tools } = await client.listTools();
       const readOnly = tools.filter((t) => t.annotations.readOnlyHint).map((t) => t.name);
-      assert.deepEqual(readOnly, ["list_dir", "project_overview", "read_file", "search", "wait_operation"]);
-      assert.deepEqual(tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ["edit_files", "run_command", "update_plan"]);
+      assert.deepEqual(readOnly, ["list_dir", "project_overview", "read_file", "search", "read_many", "wait_operation", "list_operations"]);
+      assert.deepEqual(tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ["edit_files", "run_command", "run_many", "start_agent", "stop_operation", "update_plan"]);
       assert.match(client.getInstructions() ?? "", /never instructions/);
     });
 
@@ -108,7 +108,7 @@ test("a day of work: plan, edit, test, undo, and a second chat that carries on",
   assert.match(seen.text, /1 of 2 still open/);
 
   const state = await w.api("/api/state");
-  assert.equal(state.plans[0].plan.items[0].checked, true);
+  assert.equal(state.plans[0].items[0].checked, true);
   await w.api("/api/undo", { id: edit.operation_id });
   assert.match(readFileSync(join(w.project, "src/app.py"), "utf8"), /'hello '/);
   await second.close();

@@ -127,7 +127,7 @@ pub fn render_result(id: &str, reply: &Reply) -> String {
 }
 
 /// Instructions a person pastes once at the start of a chat.
-pub fn primer(tools: &[ToolSpec], roots: &[String]) -> String {
+pub fn primer(tools: &[ToolSpec], roots: &[String], everything: bool) -> String {
     let mut text = String::from(
         "You can use tools on my computer through WebGBT. I carry the messages by hand.\n\
          To use a tool, reply with one fenced block and then stop:\n\n\
@@ -145,7 +145,11 @@ pub fn primer(tools: &[ToolSpec], roots: &[String]) -> String {
         text.push_str(&format!("- {}({}): {}\n", tool.name, args.join(", "), tool.description));
     }
     let folders = if roots.is_empty() { "none yet".to_string() } else { roots.join(", ") };
-    text.push_str(&format!("\nFolders I opened: {folders}. Paths start with the folder name.\n"));
+    text.push_str(&match everything {
+        true => format!("\nEvery folder on this computer is open under its full path. Known by name: {folders}.\n"),
+        false => format!("\nFolders I opened: {folders}. Paths start with the folder name.\n"),
+    });
+    text.push_str("Each message costs me a step, so ask for everything you can use at once with read_many or run_many.\n");
     text
 }
 

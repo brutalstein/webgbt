@@ -14,6 +14,9 @@ pub struct Config {
     /// Whether a chat may ask to install skills, plugins and MCP servers.
     #[serde(default)]
     pub extensions: bool,
+    /// Every drive open for everything, and nothing asks. For one person's own computer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub full_access: bool,
     #[serde(default)]
     pub server: Server,
     #[serde(default)]
@@ -25,6 +28,9 @@ pub struct Config {
     pub roots: Vec<Root>,
     #[serde(default)]
     pub connections: Vec<Connection>,
+    /// WebGBT's own folder, which its file tools never open. Set when the settings are applied.
+    #[serde(skip)]
+    pub private: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,6 +54,7 @@ pub struct Limits {
     pub reply_bytes: usize,
     pub concurrent_calls: usize,
     pub concurrent_commands: usize,
+    pub concurrent_agents: usize,
     /// Extra environment variables that commands may see, by name.
     pub env_pass: Vec<String>,
 }
@@ -94,11 +101,13 @@ impl Default for Limits {
             // ChatGPT's web client was seen to give up and repeat calls after 60 s.
             inline_wait_seconds: 40,
             approval_seconds: 600,
-            command_seconds: 60,
-            max_command_seconds: 1800,
+            // Nobody waits on the connection for this long, so a build may take its time.
+            command_seconds: 600,
+            max_command_seconds: 6 * 3600,
             reply_bytes: 24 * 1024,
             concurrent_calls: 8,
-            concurrent_commands: 2,
+            concurrent_commands: 8,
+            concurrent_agents: 4,
             env_pass: Vec::new(),
         }
     }
@@ -109,16 +118,32 @@ impl Default for Config {
         Self {
             version: 1,
             extensions: false,
+            full_access: false,
             server: Server::default(),
             limits: Limits::default(),
             tunnel: None,
             roots: Vec::new(),
             connections: Vec::new(),
+            private: None,
         }
     }
 }
 
 impl Config {
+    /// The settings as they apply to calls. Only for use, never for saving:
+    /// with full access it holds every drive as an opened folder.
+    pub fn applied(mut self, home: Option<&Path>) -> Self {
+        self.private = home.map(|home| dunce::canonicalize(home).unwrap_or_else(|_| home.into()));
+        if self.full_access {
+            self.extensions = true;
+            for root in &mut self.roots {
+                (root.write, root.commands) = (true, true);
+            }
+            self.roots.extend(drives());
+        }
+        self
+    }
+
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
         let config: Config = toml::from_str(&text).map_err(|e| format!("{} is not valid: {e}", path.display()))?;
@@ -182,6 +207,17 @@ impl Config {
         self.connections.retain(|c| c.name != name);
         self.connections.push(Connection { name: name.into(), provider: name.into(), key_sha256: crate::sha256_hex(key.as_bytes()) });
         Ok(key)
+    }
+}
+
+/// Drives as folders. Their names make shown paths ordinary ones: `C:` + `/Users`,
+/// and nothing + `/home`. No user can give a folder such a name.
+fn drives() -> Vec<Root> {
+    let drive = |name: String, path: PathBuf| Root { name, path, write: true, commands: true };
+    if cfg!(windows) {
+        ('A'..='Z').map(|letter| drive(format!("{letter}:"), format!("{letter}:\\").into())).collect()
+    } else {
+        vec![drive(String::new(), "/".into())]
     }
 }
 
@@ -308,6 +344,17 @@ mod tests {
         assert!(check(base.path()).is_err());
         assert!(check(&private).is_err());
         assert!(check(Path::new(if cfg!(windows) { "C:\\" } else { "/" })).is_err());
+    }
+
+    #[test]
+    fn full_access_opens_every_drive_but_never_reaches_the_settings_file() {
+        let folder = Root { name: "demo".into(), path: "/demo".into(), write: false, commands: false };
+        let saved = Config { full_access: true, roots: vec![folder], ..Config::default() };
+        let applied = saved.clone().applied(None);
+        assert!(applied.extensions && applied.roots.len() > 1 && applied.roots.iter().all(|r| r.write && r.commands));
+        assert!(applied.save(&std::env::temp_dir().join("never-written.toml")).is_err());
+        assert_eq!(Config::default().applied(None).roots, vec![]);
+        assert!(!toml::to_string(&Config::default()).unwrap().contains("full_access"));
     }
 
     #[test]

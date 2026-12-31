@@ -11,8 +11,9 @@ use webgbt_gateway::remote::{Remote, run_stdio};
 #[derive(Parser)]
 #[command(name = "webgbt", version, about = "Let a web AI chat work with folders you open, with your approval.")]
 struct Cli {
+    /// Without one, WebGBT starts
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -31,9 +32,14 @@ enum Command {
     },
     /// Start with the folders opened before
     Serve {
+        /// Open every folder and never ask, until you switch it off
+        #[arg(long)]
+        full_access: bool,
         #[arg(long)]
         no_browser: bool,
     },
+    /// Open every folder on this computer and never ask, or stop doing so
+    FullAccess { state: Switch },
     /// Add, remove or show opened folders
     #[command(subcommand)]
     Folder(Folder),
@@ -65,6 +71,12 @@ enum Command {
         #[arg(long)]
         connection: String,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum Switch {
+    On,
+    Off,
 }
 
 #[derive(Subcommand)]
@@ -138,7 +150,7 @@ fn load(paths: &Paths) -> Result<Config, String> {
 
 fn main() -> ExitCode {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
-    let result = runtime.block_on(run(Cli::parse().command));
+    let result = runtime.block_on(run(Cli::parse().command.unwrap_or(Command::Serve { full_access: false, no_browser: false })));
     // Do not wait for a reader blocked on standard input.
     runtime.shutdown_background();
     match result {
@@ -158,7 +170,13 @@ async fn run(command: Command) -> Result<(), String> {
             println!("Opened {name}.");
             serve(&paths, !no_browser).await
         }
-        Command::Serve { no_browser } => serve(&paths, !no_browser).await,
+        Command::Serve { full_access, no_browser } => {
+            if full_access {
+                switch_full_access(&paths, true)?;
+            }
+            serve(&paths, !no_browser).await
+        }
+        Command::FullAccess { state } => switch_full_access(&paths, state == Switch::On),
         Command::Folder(Folder::Add { name, path, write, commands }) => {
             add_folder(&paths, Some(name), &path, write, commands).map(|name| println!("Opened {name}."))
         }
@@ -266,6 +284,21 @@ fn change(paths: &Paths, edit: impl FnOnce(&mut Config) -> Result<(), String>) -
     let mut config = load(paths)?;
     edit(&mut config)?;
     config.save(&paths.config())
+}
+
+fn switch_full_access(paths: &Paths, on: bool) -> Result<(), String> {
+    webgbt_core::config::create_private_dir(&paths.home).map_err(|e| e.to_string())?;
+    change(paths, |config| {
+        config.full_access = on;
+        Ok(())
+    })?;
+    if on {
+        println!("Full access is on: every folder is open and nothing asks, until `webgbt full-access off`.");
+        println!("Text that the chat reads, such as a web page, could then make it run a command. Use this only on your own computer.");
+    } else {
+        println!("Full access is off. Only the folders you opened can be used, and requests ask first.");
+    }
+    Ok(())
 }
 
 fn add_folder(paths: &Paths, name: Option<String>, path: &std::path::Path, write: bool, commands: bool) -> Result<String, String> {
@@ -386,7 +419,9 @@ fn open_browser(link: &str) {
 async fn doctor(paths: &Paths) -> Result<(), String> {
     println!("Settings: {}", paths.home.display());
     let config = load(paths)?;
-    if config.roots.is_empty() {
+    if config.full_access {
+        println!("- full access: ON. Every folder is open and nothing asks.");
+    } else if config.roots.is_empty() {
         println!("- No folder is opened. Run `webgbt open <folder>`.");
     }
     for root in &config.roots {

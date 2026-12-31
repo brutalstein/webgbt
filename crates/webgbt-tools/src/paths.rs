@@ -38,6 +38,10 @@ pub fn shown(root: &str, relative: &Path) -> String {
         name.push('/');
         name.push_str(&part.as_os_str().to_string_lossy());
     }
+    // The top of a drive, which has no name of its own.
+    if name.is_empty() || name.ends_with(':') {
+        name.push('/');
+    }
     name
 }
 
@@ -46,18 +50,44 @@ pub fn open_root(root: &Root) -> Result<Dir, ToolError> {
         .map_err(|e| ToolError::new(ErrorCode::NotFound, format!("The opened folder '{}' cannot be reached: {}", root.name, e.kind())))
 }
 
+/// A path may start with the name of an opened folder, or be an ordinary full
+/// path that leads into one. With full access every drive is an opened folder.
 fn split<'a>(config: &'a Config, path: &str) -> Result<(&'a Root, PathBuf), ToolError> {
     let outside = || {
+        if config.full_access {
+            return ToolError::new(ErrorCode::OutsideRoot, format!("Give a full path, like {}, without '..'.", example()));
+        }
         let names: Vec<&str> = config.roots.iter().map(|r| r.name.as_str()).collect();
         let names = if names.is_empty() { "none".into() } else { names.join(", ") };
         ToolError::new(ErrorCode::OutsideRoot, format!("Paths must start with an opened folder ({names}) and stay inside it."))
     };
-    let path = path.replace('\\', "/");
+    let mut path = path.replace('\\', "/");
+    if let Some(rest) = path.strip_prefix("//?/") {
+        path = rest.into();
+    }
+    if (path == "~" || path.starts_with("~/"))
+        && config.full_access
+        && let Some(home) = std::env::home_dir()
+    {
+        path = format!("{}{}", home.to_string_lossy().replace('\\', "/"), &path[1..]);
+    }
     let mut parts = path.split('/').filter(|part| !part.is_empty() && *part != ".");
-    if path.starts_with('/') {
+    let drive = path.as_bytes().get(1) == Some(&b':') && cfg!(windows);
+    let full = path.starts_with('/') && cfg!(unix) || drive;
+    if path.starts_with('/') && !full {
         return Err(outside());
     }
-    let root = parts.next().and_then(|name| config.root(name)).ok_or_else(outside)?;
+    let mut start = PathBuf::from("/");
+    let mut root = None;
+    if drive {
+        let name = parts.next().unwrap_or_default();
+        if name.len() != 2 || !name.as_bytes()[0].is_ascii_alphabetic() {
+            return Err(outside());
+        }
+        start = PathBuf::from(format!("{name}\\"));
+    } else if !full {
+        root = Some(parts.next().filter(|name| !name.is_empty()).and_then(|name| config.root(name)).ok_or_else(outside)?);
+    }
     let mut relative = PathBuf::new();
     for part in parts {
         if part == ".." || part.contains('\0') || !matches!(Path::new(part).components().next(), Some(Component::Normal(_))) {
@@ -71,7 +101,37 @@ fn split<'a>(config: &'a Config, path: &str) -> Result<(&'a Root, PathBuf), Tool
         }
         relative.push(part);
     }
-    Ok((root, relative))
+    match root {
+        Some(root) => Ok((root, relative)),
+        None => inside(config, &start.join(relative)).ok_or_else(outside),
+    }
+}
+
+fn example() -> &'static str {
+    if cfg!(windows) { "C:/Users/name/project" } else { "/home/name/project" }
+}
+
+/// The innermost opened folder that holds a full path.
+fn inside<'a>(config: &'a Config, full: &Path) -> Option<(&'a Root, PathBuf)> {
+    let same = |a: Component, b: Component| a == b || cfg!(windows) && a.as_os_str().eq_ignore_ascii_case(b.as_os_str());
+    let below = |root: &Root| {
+        let mut parts = full.components();
+        root.path.components().all(|own| parts.next().is_some_and(|part| same(own, part))).then(|| parts.as_path().to_path_buf())
+    };
+    config.roots.iter().filter_map(|root| Some((root, below(root)?))).min_by_key(|(_, relative)| relative.components().count())
+}
+
+/// Follow links. With one drive or folder as the border, `cap-std` does it and
+/// refuses links that lead out. With full access links may lead anywhere.
+fn follow(config: &Config, root: &Root, relative: &Path) -> Result<Place, ToolError> {
+    if !config.full_access {
+        let real = open_root(root)?.canonicalize(relative).map_err(|e| explain(&e, root, relative))?;
+        return Ok(Place { root: root.clone(), real });
+    }
+    let full = dunce::canonicalize(root.path.join(relative)).map_err(|e| explain(&e, root, relative))?;
+    // A network drive resolves to a name that is no drive. Its own path works as it is.
+    let (root, real) = inside(config, &full).unwrap_or((root, relative.to_path_buf()));
+    Ok(Place { root: root.clone(), real })
 }
 
 /// Names that Windows would read as something else: streams (`a:b`), short
@@ -93,27 +153,53 @@ pub fn existing(config: &Config, path: &str) -> Result<Place, ToolError> {
         return Ok(Place { root: root.clone(), real: relative });
     }
     refuse_sensitive(root, &relative)?;
-    let real = open_root(root)?.canonicalize(&relative).map_err(|e| explain(&e, root, &relative))?;
+    let place = follow(config, root, &relative)?;
     // A harmless name may be a link to a sensitive one.
-    refuse_sensitive(root, &real)?;
-    Ok(Place { root: root.clone(), real })
+    refuse_sensitive(&place.root, &place.real)?;
+    refuse_private(config, &place)?;
+    Ok(place)
 }
 
-/// A file that does not exist yet, in a folder that does.
+/// A file that does not exist yet. Folders on the way to it may be missing too.
 pub fn new_file(config: &Config, path: &str) -> Result<Place, ToolError> {
     let (root, relative) = split(config, path)?;
     refuse_sensitive(root, &relative)?;
-    let invalid = || ToolError::new(ErrorCode::InvalidArguments, "A file name is missing.");
-    let name = relative.file_name().ok_or_else(invalid)?;
-    let parent = relative.parent().unwrap_or(Path::new(""));
-    let parent = if parent.as_os_str().is_empty() {
-        PathBuf::new()
-    } else {
-        open_root(root)?.canonicalize(parent).map_err(|e| explain(&e, root, parent))?
+    if relative.file_name().is_none() {
+        return Err(ToolError::new(ErrorCode::InvalidArguments, "A file name is missing."));
+    }
+    let mut parent = relative.parent().unwrap_or(Path::new(""));
+    let mut place = loop {
+        if parent.as_os_str().is_empty() {
+            break Place { root: root.clone(), real: PathBuf::new() };
+        }
+        match follow(config, root, parent) {
+            Ok(place) => break place,
+            Err(error) if error.code == ErrorCode::NotFound => parent = parent.parent().unwrap_or(Path::new("")),
+            Err(error) => return Err(error),
+        }
     };
-    let real = parent.join(name);
-    refuse_sensitive(root, &real)?;
-    Ok(Place { root: root.clone(), real })
+    let missing = relative.strip_prefix(parent).unwrap_or(&relative).to_path_buf();
+    // A link that leads nowhere also counts as missing, and must not be followed later.
+    let first = missing.components().next().map(|c| place.real.join(c)).unwrap_or_default();
+    if missing.components().count() > 1 && place.open_root()?.symlink_metadata(&first).is_ok() {
+        return Err(ToolError::new(ErrorCode::NotFound, format!("{} is not a folder.", shown(&place.root.name, &first))));
+    }
+    place.real.push(missing);
+    refuse_sensitive(&place.root, &place.real)?;
+    refuse_private(config, &place)?;
+    Ok(place)
+}
+
+/// Keys, settings and the log are nobody's working files.
+fn refuse_private(config: &Config, place: &Place) -> Result<(), ToolError> {
+    let full = place.absolute();
+    match &config.private {
+        Some(private) if full.starts_with(private) => Err(ToolError::new(
+            ErrorCode::SensitivePath,
+            format!("{} holds WebGBT's own settings and keys, so its file tools never open it.", place.shown()),
+        )),
+        _ => Ok(()),
+    }
 }
 
 pub fn explain(error: &io::Error, root: &Root, relative: &Path) -> ToolError {
@@ -195,6 +281,21 @@ mod tests {
         for good in ["a.txt", "~lock", "console.rs", "com10", "file~", "nullable.ts", "ölçüm.md"] {
             assert!(plain_on_windows(good), "{good}");
         }
+    }
+
+    #[test]
+    fn a_full_path_belongs_to_the_innermost_folder() {
+        let root = |name: &str, path: &str| Root { name: name.into(), path: path.into(), write: false, commands: false };
+        let base = if cfg!(windows) { "C:\\" } else { "/" };
+        let config = Config { roots: vec![root("a", &format!("{base}a")), root("b", &format!("{base}a/b"))], ..Config::default() };
+        let find = |path: &str| split(&config, path).map(|(root, rest)| (root.name.clone(), shown("", &rest)));
+        assert_eq!(find(&format!("{base}a/b/c")).unwrap(), ("b".into(), "/c".into()));
+        assert_eq!(find(&format!("{base}a/bc")).unwrap(), ("a".into(), "/bc".into()));
+        assert_eq!(find("b/c").unwrap(), ("b".into(), "/c".into()));
+        for bad in [format!("{base}ab"), base.into(), format!("{base}a/../etc"), "c/x".into(), "".into(), "~/x".into()] {
+            assert_eq!(find(&bad).unwrap_err().code, ErrorCode::OutsideRoot, "{bad}");
+        }
+        assert_eq!(split(&config, r"C:\a\b").is_ok(), cfg!(windows));
     }
 
     #[test]

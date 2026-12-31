@@ -79,7 +79,8 @@ pub fn evaluate(config: &Config, grants: &[Grant], connection: &str, capability:
     if extending && !config.extensions {
         return Verdict::Deny("Extensions are switched off. The user can allow them with `webgbt extensions on`.".into());
     }
-    if matches!(capability, Capability::ListRoots | Capability::SeeExtensions) {
+    // Calls inside a batch are judged one by one, so the batch itself is nothing to ask about.
+    if config.full_access || matches!(capability, Capability::ListRoots | Capability::SeeExtensions | Capability::Batch) {
         return Verdict::Allow;
     }
     if always_ask {
@@ -126,6 +127,15 @@ mod tests {
         assert_eq!(evaluate(&config(false, false), &[], "c", &read(), false), Verdict::Ask);
         assert!(matches!(evaluate(&config(false, true), &[], "c", &write(false), false), Verdict::Deny(_)));
         assert!(matches!(evaluate(&config(true, false), &[], "c", &command("status"), false), Verdict::Deny(_)));
+    }
+
+    #[test]
+    fn full_access_never_asks_and_knows_only_real_folders() {
+        let config = Config { full_access: true, ..config(false, false) }.applied(None);
+        for capability in [read(), command("push"), write(true), Capability::Download { source: "x".into() }] {
+            assert_eq!(evaluate(&config, &[], "c", &capability, true), Verdict::Allow);
+        }
+        assert!(matches!(evaluate(&config, &[], "c", &Capability::Read { root: "other".into() }, false), Verdict::Deny(_)));
     }
 
     #[test]

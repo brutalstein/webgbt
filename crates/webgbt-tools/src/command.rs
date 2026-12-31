@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -11,7 +11,7 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use webgbt_core::config::Root;
-use webgbt_core::tool::{Capability, Context, Need, Output, Plan, RunFuture, Shorten, Tool};
+use webgbt_core::tool::{Capability, Context, Lane, Need, Output, Plan, RunFuture, Shorten, Tool};
 use webgbt_core::{Config, display};
 use webgbt_protocol::{ErrorCode, ToolError, ToolSpec};
 
@@ -21,6 +21,12 @@ const HEAD_BYTES: usize = 256 * 1024;
 const TAIL_BYTES: usize = 768 * 1024;
 const MAX_ARGS: usize = 200;
 const MAX_ARG_BYTES: usize = 24 * 1024;
+const MAX_INPUT_BYTES: usize = 1024 * 1024;
+/// Of a running command's output, shown while it runs.
+const LIVE_BYTES: usize = 4 * 1024;
+
+/// Longer than any computer stays on.
+const FOREVER: Duration = Duration::from_secs(10 * 365 * 86_400);
 
 pub struct RunCommand;
 
@@ -31,7 +37,10 @@ struct Args {
     program: String,
     #[serde(default)]
     args: Vec<String>,
+    input: Option<String>,
     timeout_seconds: Option<u64>,
+    #[serde(default)]
+    background: bool,
 }
 
 /// Everything needed to start one program.
@@ -42,7 +51,10 @@ pub struct CommandPlan {
     stamp: Option<(u64, SystemTime)>,
     pub args: Vec<String>,
     pub cwd: PathBuf,
-    pub timeout: Duration,
+    /// Text for the program's standard input.
+    pub input: Option<String>,
+    /// `None` runs until it is stopped.
+    pub timeout: Option<Duration>,
     pub env: Vec<(OsString, OsString)>,
 }
 
@@ -57,7 +69,15 @@ impl CommandPlan {
         env_pass: &[String],
     ) -> Result<Self, ToolError> {
         let program = find_program(program, cwd, folder)?;
-        Ok(Self { stamp: stamp(&program), program, args, cwd: cwd.into(), timeout, env: environment(env_pass, std::env::vars_os()) })
+        Ok(Self {
+            stamp: stamp(&program),
+            program,
+            args,
+            cwd: cwd.into(),
+            input: None,
+            timeout: Some(timeout),
+            env: environment(env_pass, std::env::vars_os()),
+        })
     }
 
     pub fn line(&self) -> String {
@@ -94,8 +114,8 @@ impl Tool for RunCommand {
             name: "run_command".into(),
             version: 1,
             title: "Run a command".into(),
-            description: "Run one program with arguments in a folder and return its output. The user approves each command. \
-                          There is no shell: no pipes, redirects or variables, and no input."
+            description: "Run one program with arguments in a folder and return its output. For pipes, redirects or variables \
+                          run a shell: bash -c, or powershell -NoProfile -Command. Use background for servers and watchers."
                 .into(),
             input_schema: json!({
                 "type": "object",
@@ -103,7 +123,9 @@ impl Tool for RunCommand {
                     "cwd": { "type": "string", "description": "Folder to run in, like demo/app" },
                     "program": { "type": "string", "description": "Like git, or ./gradlew" },
                     "args": { "type": "array", "items": { "type": "string" } },
-                    "timeout_seconds": { "type": "integer", "minimum": 1 }
+                    "input": { "type": "string", "description": "Text for standard input, like a script for python -" },
+                    "timeout_seconds": { "type": "integer", "minimum": 1, "description": "Default 600" },
+                    "background": { "type": "boolean", "description": "Keep it running and return at once" }
                 },
                 "required": ["cwd", "program"],
                 "additionalProperties": false
@@ -119,7 +141,10 @@ impl Tool for RunCommand {
     fn plan(&self, config: &Arc<Config>, args: Value) -> Result<Plan, ToolError> {
         let args: Args = parse(args)?;
         let invalid = |text: &str| ToolError::new(ErrorCode::InvalidArguments, text);
-        if args.args.len() > MAX_ARGS || args.args.iter().map(String::len).sum::<usize>() > MAX_ARG_BYTES {
+        if args.args.len() > MAX_ARGS
+            || args.args.iter().map(String::len).sum::<usize>() > MAX_ARG_BYTES
+            || args.input.as_ref().is_some_and(|input| input.len() > MAX_INPUT_BYTES)
+        {
             return Err(invalid("There are too many arguments, or they are too long."));
         }
         if args.args.iter().any(|a| a.contains('\0')) || args.program.contains('\0') {
@@ -143,18 +168,26 @@ impl Tool for RunCommand {
         {
             preview.push_str(&format!("Links to  {}\n", target.display()));
         }
-        preview.push_str(&format!("Stops after {timeout} s"));
+        match args.background {
+            true => preview.push_str("Runs until it is stopped"),
+            false => preview.push_str(&format!("Stops after {timeout} s")),
+        }
+        if let Some(input) = &args.input {
+            preview.push_str(&format!("\nInput\n{input}"));
+        }
 
         let mut warnings = vec!["This runs with your own rights. It can reach files outside the folder, and the internet.".to_string()];
         if program.starts_with(&place.root.path) {
             warnings.push("The program itself is a file in the opened folder.".into());
         }
-        if runs_inline_code(&args.program, &args.args) {
-            warnings.push("The arguments contain a script that will be run. Read all of it.".into());
+        if args.input.is_some() || runs_inline_code(&args.program, &args.args) {
+            warnings.push("This may contain a script that will be run. Read all of it.".into());
         }
 
         let mut argv = vec![program.to_string_lossy().into_owned()];
         argv.extend(args.args.iter().cloned());
+        // A permission for the session holds for exactly this input.
+        argv.extend(args.input.iter().map(|input| format!("< {input}")));
         Ok(Plan {
             capability: Capability::Command { root: place.root.name.clone(), cwd: place.shown(), argv },
             summary: format!("Run {} in {}", display::shorten(&line, 200), place.shown()),
@@ -165,10 +198,16 @@ impl Tool for RunCommand {
                 program,
                 args: args.args,
                 cwd,
-                timeout: Duration::from_secs(timeout),
+                input: args.input,
+                timeout: (!args.background).then_some(Duration::from_secs(timeout)),
                 env: environment(&limits.env_pass, std::env::vars_os()),
             }),
         })
+    }
+
+    fn lane(&self, plan: &Plan) -> Lane {
+        let endless = plan.data.downcast_ref::<CommandPlan>().is_some_and(|plan| plan.timeout.is_none());
+        if endless { Lane::Background } else { Lane::Command }
     }
 
     fn run<'a>(&'a self, context: Context, plan: &'a Plan) -> RunFuture<'a> {
@@ -281,6 +320,7 @@ fn environment(extra: &[String], current: impl Iterator<Item = (OsString, OsStri
         "CARGO_HOME",
         "RUSTUP_HOME",
         "RUSTUP_TOOLCHAIN",
+        "CODEX_HOME",
         "GOPATH",
         "GOROOT",
         "JAVA_HOME",
@@ -313,10 +353,24 @@ pub async fn execute(plan: &CommandPlan, context: Context) -> Result<Output, Too
     // One pipe for both streams keeps their real order.
     let (reader, writer) = std::io::pipe().map_err(failed)?;
     let second = writer.try_clone().map_err(failed)?;
-    let mut child = plan.spawn(Stdio::null(), writer.into(), second.into())?;
+    let stdin = match &plan.input {
+        None => Stdio::null(),
+        Some(input) => {
+            let (source, mut sink) = std::io::pipe().map_err(failed)?;
+            let input = input.clone();
+            // A program that does not read its input must not hold anything up.
+            std::thread::spawn(move || sink.write_all(input.as_bytes()));
+            source.into()
+        }
+    };
+    let mut child = plan.spawn(stdin, writer.into(), second.into())?;
     let started = Instant::now();
     let capture = Arc::new(Mutex::new(Capture::default()));
     let (closed, mut end) = tokio::sync::oneshot::channel::<()>();
+    context.live.show({
+        let capture = capture.clone();
+        move || clean(&capture.lock().unwrap_or_else(|e| e.into_inner()).last(LIVE_BYTES))
+    });
     std::thread::spawn({
         let capture = capture.clone();
         move || {
@@ -335,8 +389,10 @@ pub async fn execute(plan: &CommandPlan, context: Context) -> Result<Output, Too
             }
             Err(e) => format!("the exit code is unknown ({e})"),
         },
-        () = tokio::time::sleep(plan.timeout) => format!("stopped after the limit of {} s", plan.timeout.as_secs()),
-        () = context.cancel.cancelled() => "cancelled".to_string(),
+        () = tokio::time::sleep(plan.timeout.unwrap_or(FOREVER)) => {
+            format!("stopped after the limit of {} s", plan.timeout.unwrap_or(FOREVER).as_secs())
+        }
+        () = context.cancel.cancelled() => "stopped".to_string(),
     };
     let elapsed = started.elapsed();
     let _ = child.start_kill();
@@ -385,6 +441,21 @@ impl Capture {
             return String::from_utf8_lossy(&[self.head.as_slice(), &tail].concat()).into_owned();
         }
         format!("{}\n[… {} bytes were not kept …]\n{}", String::from_utf8_lossy(&self.head), self.dropped, String::from_utf8_lossy(&tail))
+    }
+}
+
+impl Capture {
+    /// The last whole lines, within `most` bytes.
+    fn last(&self, most: usize) -> String {
+        let all = self.head.len() + self.tail.len();
+        let bytes: Vec<u8> = self.head.iter().chain(&self.tail).copied().skip(all.saturating_sub(most)).collect();
+        let text = String::from_utf8_lossy(&bytes);
+        match text.split_once('\n') {
+            // The first line is cut, and half a secret would not be recognised.
+            Some((_, rest)) if all > most => rest.to_string(),
+            _ if all > most => String::new(),
+            _ => text.into_owned(),
+        }
     }
 }
 
