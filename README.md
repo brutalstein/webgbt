@@ -18,21 +18,14 @@ On ChatGPT, OpenAI documents reading files for Pro and above, and commands for B
 
 ## Try it
 
-**Windows**, in PowerShell. Installs for your user only, without administrator rights ([the script](scripts/install.ps1)):
-
-```
-irm https://raw.githubusercontent.com/brutalstein/webgbt/main/scripts/install.ps1 | iex
-webgbt open path\to\your\project
-```
-
-**macOS and Linux:** unpack `webgbt` from the [latest release](https://github.com/brutalstein/webgbt/releases/latest) into a folder on your `PATH`, or build it with [Rust](https://rustup.rs):
+You need [Rust](https://rustup.rs). Then:
 
 ```
 cargo install --git https://github.com/brutalstein/webgbt webgbt-cli --locked
 webgbt open path/to/your/project
 ```
 
-The programs are not signed yet, so Windows or macOS may ask before the first start. `SHA256SUMS.txt` in the release lists their checksums.
+Ready-made programs and a one-line Windows installer come with the release of 0.1.0, which is prepared but not published yet.
 
 A page opens in your browser. By default the folder is read-only. To allow edits and commands, each still approved by you, add `--write --commands`.
 
