@@ -122,5 +122,5 @@ OpenAI documents a [non-interactive mode](https://developers.openai.com/codex/no
 
 - Anything on a signed-in provider account. No provider conversation has been run by the authors yet.
 - The OpenAI terms for users outside Europe (the page refused our fetch).
-- Which confirmation a given ChatGPT plan shows for write tools.
+- Which confirmation a given ChatGPT plan shows for write tools. A [third party](https://designerbox.ai/blog/chatgpt-mcp/) who read OpenAI's help page in October 2026 lists four levels for each app, from *Always ask* to *Allow all actions*; that page refused our fetch.
 - Whether Grok and Perplexity accept a static key on every plan.
