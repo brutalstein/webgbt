@@ -255,6 +255,21 @@ fn fits(text: String, truncated: bool) -> Output {
 }
 
 fn roots(config: &Config) -> Output {
+    if config.full_access {
+        let mut text = String::from("Every drive is open for reading, editing and commands. Use ordinary full paths.\n");
+        if let Some(home) = std::env::home_dir() {
+            text.push_str(&format!("Home folder: {}\n", home.to_string_lossy().replace('\\', "/")));
+        }
+        for root in config.roots.iter().filter(|root| root.path.is_dir()) {
+            let path = root.path.to_string_lossy().replace('\\', "/");
+            if root.path.parent().is_none() {
+                text.push_str(&format!("{path}\n"))
+            } else {
+                text.push_str(&format!("{}/  ({path})\n", root.name))
+            }
+        }
+        return fits(text, false);
+    }
     if config.roots.is_empty() {
         return fits("No folder is opened yet. The user can open one with `webgbt folder add`.\n".into(), false);
     }
@@ -274,7 +289,7 @@ fn list(place: &Place, depth: usize, context: &Context) -> Result<Output, ToolEr
     }
     let start = place.absolute();
     let (mut text, mut count, mut hidden) = (String::new(), 0, 0);
-    for entry in walk(&start, Some(depth)) {
+    for entry in walk(&start, Some(depth), &context.config) {
         if context.cancel.is_cancelled() {
             break;
         }
@@ -311,7 +326,9 @@ fn list(place: &Place, depth: usize, context: &Context) -> Result<Output, ToolEr
 }
 
 /// Walk without following links, in a stable order, leaving out what git ignores.
-pub fn walk(start: &Path, depth: Option<usize>) -> ignore::Walk {
+pub fn walk(start: &Path, depth: Option<usize>, config: &Config) -> ignore::Walk {
+    let private = config.private.clone();
+    let start_here = start.to_path_buf();
     ignore::WalkBuilder::new(start)
         .max_depth(depth)
         .hidden(false)
@@ -319,7 +336,12 @@ pub fn walk(start: &Path, depth: Option<usize>) -> ignore::Walk {
         .require_git(false)
         .parents(false)
         .git_global(false)
-        .filter_entry(|entry| entry.file_name() != ".git")
+        .filter_entry(move |entry| {
+            let path = entry.path();
+            // Reading some files of the kernel never ends.
+            let kernel = cfg!(unix) && start_here == Path::new("/") && ["/proc", "/sys", "/dev"].iter().any(|p| path == Path::new(p));
+            entry.file_name() != ".git" && !kernel && Some(path) != private.as_deref()
+        })
         .sort_by_file_name(|a, b| a.cmp(b))
         .build()
 }

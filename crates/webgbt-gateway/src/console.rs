@@ -13,23 +13,27 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use webgbt_core::config::{Root, valid_name};
 use webgbt_core::policy::Decision;
 use webgbt_core::{Config, Engine, Paths, SubmitOptions, constant_time_eq, random_hex};
 use webgbt_extensions::Hub;
 use webgbt_protocol::{Reply, relay};
 
+use crate::clipboard::Clipboard;
 use crate::serve::{host_allowed, plain};
 use crate::tunnel::TunnelControl;
 
 const CODE_LIFETIME: Duration = Duration::from_secs(120);
-const RELAY: &str = "relay";
+pub(crate) const RELAY: &str = "relay";
 const SHOWN_OPERATIONS: usize = 60;
+const SHOWN_PLANS: usize = 4;
 
 pub struct Console {
     engine: Engine,
     paths: Paths,
     tunnel: Arc<TunnelControl>,
     extensions: Arc<Hub>,
+    clipboard: Arc<Clipboard>,
     port: u16,
     codes: Mutex<Vec<(String, Instant)>>,
     /// Secrets of open pages. Only ever in memory: a file could be read by a tool.
@@ -39,8 +43,15 @@ pub struct Console {
 type Shared = State<Arc<Console>>;
 
 impl Console {
-    pub fn new(engine: Engine, paths: Paths, tunnel: Arc<TunnelControl>, extensions: Arc<Hub>, port: u16) -> Self {
-        Self { engine, paths, tunnel, extensions, port, codes: Mutex::default(), sessions: Mutex::default() }
+    pub fn new(
+        engine: Engine,
+        paths: Paths,
+        tunnel: Arc<TunnelControl>,
+        extensions: Arc<Hub>,
+        clipboard: Arc<Clipboard>,
+        port: u16,
+    ) -> Self {
+        Self { engine, paths, tunnel, extensions, clipboard, port, codes: Mutex::default(), sessions: Mutex::default() }
     }
 
     /// A code that opens the console once, within two minutes.
@@ -76,6 +87,8 @@ pub fn router(console: Arc<Console>) -> Router {
         .route("/api/undo", post(undo))
         .route("/api/tunnel", post(tunnel))
         .route("/api/extensions", post(extensions))
+        .route("/api/full-access", post(full_access))
+        .route("/api/clipboard", post(clipboard))
         .route("/api/primer", get(primer))
         .route("/api/relay", post(relay_submit))
         .route("/api/result", post(relay_result))
@@ -145,7 +158,10 @@ struct Since {
 async fn state(State(console): Shared, Query(query): Query<Since>) -> Json<Value> {
     let mut revision = console.engine.revision();
     if let Some(since) = query.since {
-        let _ = tokio::time::timeout(Duration::from_secs(20), revision.wait_for(|now| *now != since)).await;
+        // The output of a running command grows without a revision.
+        let busy = console.engine.operations().iter().any(|o| o.output.is_some());
+        let patience = Duration::from_secs(if busy { 2 } else { 20 });
+        let _ = tokio::time::timeout(patience, revision.wait_for(|now| *now != since)).await;
     }
     let config = console.engine.config();
     let number = *revision.borrow();
@@ -161,8 +177,10 @@ async fn state(State(console): Shared, Query(query): Query<Since>) -> Json<Value
         "tunnel": console.tunnel.view(),
         "extensions": json!({ "on": config.extensions, "installed": installed(&console.extensions) }),
         "undoable": webgbt_tools::edit::undoable(console.engine.state()),
-        "plans": config.roots.iter().filter_map(|r| Some(json!({ "folder": r.name, "plan": webgbt_tools::plan::load(console.engine.state(), &r.name)? }))).collect::<Vec<_>>(),
-        "folders": config.roots.iter().map(|r| json!({ "name": r.name, "path": r.path, "write": r.write, "commands": r.commands })).collect::<Vec<_>>(),
+        "full_access": config.full_access,
+        "clipboard": console.clipboard.view(),
+        "plans": webgbt_tools::plan::recent(console.engine.state(), SHOWN_PLANS),
+        "folders": named(&config).map(|r| json!({ "name": r.name, "path": r.path, "write": r.write, "commands": r.commands })).collect::<Vec<_>>(),
         "connections": config.connections.iter().map(|c| json!({ "name": c.name, "provider": c.provider })).collect::<Vec<_>>(),
     }))
 }
@@ -270,9 +288,41 @@ async fn extensions(State(console): Shared, Json(body): Json<Extending>) -> Resp
     answer(result)
 }
 
+/// The folders a person opened. With full access the drives stand beside them.
+fn named(config: &Config) -> impl Iterator<Item = &Root> {
+    config.roots.iter().filter(|root| valid_name(&root.name).is_ok())
+}
+
+#[derive(Deserialize)]
+struct Switch {
+    on: bool,
+}
+
+async fn full_access(State(console): Shared, Json(body): Json<Switch>) -> Response {
+    let result = change(&console, |config| config.full_access = body.on);
+    if result.is_ok() {
+        console.engine.record(if body.on { "full_access_on" } else { "full_access_off" }, "");
+    }
+    answer(result)
+}
+
+async fn clipboard(State(console): Shared, Json(body): Json<Switch>) -> Response {
+    answer(change(&console, |config| config.clipboard = body.on))
+}
+
+fn change(console: &Console, edit: impl FnOnce(&mut Config)) -> Result<(), String> {
+    let mut config = Config::load(&console.paths.config())?;
+    edit(&mut config);
+    config.save(&console.paths.config())?;
+    console.engine.touch();
+    Ok(())
+}
+
 async fn primer(State(console): Shared) -> Json<Value> {
-    let names: Vec<String> = console.engine.config().roots.iter().map(|r| r.name.clone()).collect();
-    Json(json!({ "text": relay::primer(&console.engine.tools(), &names) }))
+    let config = console.engine.config();
+    let code = config.clipboard.then(|| console.clipboard.code().ok()).flatten();
+    let names: Vec<String> = named(&config).map(|r| r.name.clone()).collect();
+    Json(json!({ "text": relay::primer(&console.engine.tools(), &names, config.full_access, code.as_deref()) }))
 }
 
 #[derive(Deserialize)]
@@ -290,7 +340,8 @@ async fn relay_submit(State(console): Shared, Json(body): Json<RelayText>) -> Re
     };
     let mut items = Vec::new();
     for request in requests {
-        let options = SubmitOptions { always_ask: true, no_wait: true, rerun: body.rerun, request_name: Some(request.id.clone()) };
+        let options =
+            SubmitOptions { always_ask: true, no_wait: true, rerun: body.rerun, request_name: Some(request.id.clone()), reply_bytes: None };
         let reply = console.engine.submit(RELAY, request.call(), options).await;
         items.push(item(&request.id, &reply));
     }

@@ -11,16 +11,21 @@ use tokio_util::sync::CancellationToken;
 use webgbt_protocol::{ErrorCode, Reply, Status, ToolCall, ToolError, ToolSpec, VERSION};
 
 use crate::audit::Audit;
+use crate::batch::{self, Batch};
 use crate::policy::{Decision, Grant, Verdict, can_grant, evaluate};
 use crate::registry::{Registry, usable};
-use crate::tool::{Capability, Context, Output, Plan, Shorten, Tool};
+use crate::tool::{Capability, Context, Lane, Live, Output, Plan, Shorten, Tool};
 use crate::{Config, budget, display, random_hex, redact, sha256_hex};
 
 pub const WAIT_TOOL: &str = "wait_operation";
+pub const LIST_TOOL: &str = "list_operations";
+pub const STOP_TOOL: &str = "stop_operation";
+/// How long a background command is watched for a quick failure before the call returns.
+const FIRST_LOOK: Duration = Duration::from_secs(2);
 /// Finished operations kept for `wait_operation` and the console.
 const KEPT: usize = 200;
 /// Calls one connection may have waiting for a person.
-const MAX_WAITING: usize = 16;
+const MAX_WAITING: usize = 40;
 
 #[derive(Clone)]
 pub struct Engine {
@@ -38,6 +43,7 @@ struct Inner {
     paused: AtomicBool,
     calls: Semaphore,
     commands: Semaphore,
+    agents: Semaphore,
     /// Raised on every visible change, so the console knows when to refresh.
     revision: watch::Sender<u64>,
     counter: AtomicU64,
@@ -49,7 +55,7 @@ struct Loaded {
 }
 
 /// One call from request to outcome.
-struct Operation {
+pub(crate) struct Operation {
     id: String,
     number: u64,
     connection: String,
@@ -57,6 +63,9 @@ struct Operation {
     key: String,
     created_ms: u64,
     plan: Plan,
+    lane: Lane,
+    live: Live,
+    reply_bytes: usize,
     /// From a lane where every request is approved, whatever grants exist.
     always_ask: bool,
     phase: watch::Sender<Phase>,
@@ -90,6 +99,8 @@ pub struct SubmitOptions {
     pub no_wait: bool,
     /// Run again even if an identical finished result is waiting.
     pub rerun: bool,
+    /// Share of a batch's text for this call.
+    pub reply_bytes: Option<usize>,
 }
 
 /// What the console shows about an operation.
@@ -105,6 +116,8 @@ pub struct OperationView {
     pub summary: String,
     pub preview: String,
     pub warnings: Vec<String>,
+    /// Last lines of a running command.
+    pub output: Option<String>,
     pub can_allow_session: bool,
 }
 
@@ -119,6 +132,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn home_of(config: Option<&std::path::Path>) -> Option<&std::path::Path> {
+    config.and_then(|path| path.parent())
+}
+
 fn modified(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
@@ -128,7 +145,9 @@ impl Engine {
     pub fn new(registry: Registry, config: Config, config_path: Option<PathBuf>, state: PathBuf, audit: Audit) -> Self {
         let calls = Semaphore::new(config.limits.concurrent_calls.max(1));
         let commands = Semaphore::new(config.limits.concurrent_commands.max(1));
-        let loaded = Loaded { config: Arc::new(config), modified: config_path.as_deref().and_then(modified) };
+        let agents = Semaphore::new(config.limits.concurrent_agents.max(1));
+        let config = Arc::new(config.applied(home_of(config_path.as_deref())));
+        let loaded = Loaded { config, modified: config_path.as_deref().and_then(modified) };
         Self {
             inner: Arc::new(Inner {
                 registry,
@@ -141,6 +160,7 @@ impl Engine {
                 paused: AtomicBool::new(false),
                 calls,
                 commands,
+                agents,
                 revision: watch::Sender::new(0),
                 counter: AtomicU64::new(0),
             }),
@@ -162,7 +182,16 @@ impl Engine {
                 if !config.extensions {
                     inner.registry.stop();
                 }
-                *inner.config.write().unwrap_or_else(|e| e.into_inner()) = Loaded { config: Arc::new(config), modified: now };
+                let config = Arc::new(config.applied(home_of(Some(path))));
+                *inner.config.write().unwrap_or_else(|e| e.into_inner()) = Loaded { config: config.clone(), modified: now };
+                if config.full_access {
+                    // What waits for an answer has it now.
+                    for operation in lock(&inner.operations).iter() {
+                        if let Some(sender) = lock(&operation.decision).take() {
+                            let _ = sender.send(Decision::Once);
+                        }
+                    }
+                }
                 inner.changed();
             }
         }
@@ -170,9 +199,16 @@ impl Engine {
     }
 
     pub fn tools(&self) -> Vec<ToolSpec> {
-        let mut tools = self.inner.registry.available(&self.config());
-        tools.push(wait_spec());
+        let config = self.config();
+        let mut tools = self.inner.registry.available(&config);
+        tools.extend(batch::specs(config.roots.iter().any(|root| root.write || root.commands)));
+        tools.extend(own_specs());
         tools
+    }
+
+    /// Whether a tool only reads. `None` for a tool that cannot be part of a batch.
+    pub(crate) fn reads_only(&self, tool: &str) -> Option<bool> {
+        self.inner.registry.get(tool).map(|tool| tool.spec().read_only)
     }
 
     pub fn revision(&self) -> watch::Receiver<u64> {
@@ -223,21 +259,40 @@ impl Engine {
     }
 
     async fn try_submit(&self, connection: &str, call: ToolCall, options: SubmitOptions) -> Result<Reply, ToolError> {
-        let config = self.config();
         if self.paused() {
             return Err(ToolError::new(ErrorCode::Paused, "The user paused WebGBT. Do not retry until they say so."));
         }
-        if call.tool == WAIT_TOOL {
-            return self.wait_call(connection, call.args).await;
+        match call.tool.as_str() {
+            WAIT_TOOL => return self.wait_call(connection, call.args).await,
+            LIST_TOOL => return Ok(self.list_call(connection)),
+            STOP_TOOL => return self.stop_call(connection, call.args).await,
+            _ => {}
         }
-        let unknown = || ToolError::new(ErrorCode::UnknownTool, format!("There is no tool called '{}'.", display::shorten(&call.tool, 60)));
-        let tool = self.inner.registry.get(&call.tool).ok_or_else(unknown)?;
+        let no_wait = options.no_wait;
+        let operation = self.start(connection, call, options).await?;
+        Ok(self.wait(operation, no_wait).await)
+    }
+
+    /// Begin a call, or find the identical one that is already under way.
+    pub(crate) async fn start(&self, connection: &str, call: ToolCall, options: SubmitOptions) -> Result<Arc<Operation>, ToolError> {
+        let mut config = self.config();
+        if let Some(bytes) = options.reply_bytes {
+            Arc::make_mut(&mut config).limits.reply_bytes = bytes;
+        }
+        let tool: Arc<dyn Tool> = if matches!(call.tool.as_str(), batch::RUN_MANY | batch::READ_MANY) {
+            let read_only = call.tool == batch::READ_MANY;
+            Arc::new(Batch { engine: self.clone(), connection: connection.into(), options: options.clone(), read_only })
+        } else {
+            let unknown =
+                || ToolError::new(ErrorCode::UnknownTool, format!("There is no tool called '{}'.", display::shorten(&call.tool, 60)));
+            self.inner.registry.get(&call.tool).ok_or_else(unknown)?
+        };
         if !usable(tool.need(), &config) {
             return Err(ToolError::new(ErrorCode::NotPermitted, format!("'{}' is switched off for every opened folder.", call.tool)));
         }
         let key = sha256_hex(format!("{connection}\n{:?}\n{}\n{}", options.request_name, call.tool, canonical(&call.args)).as_bytes());
         if let Some(existing) = self.existing(&key, options.rerun) {
-            return Ok(self.wait(existing, options.no_wait, 1).await);
+            return Ok(existing);
         }
 
         let plan = {
@@ -261,6 +316,9 @@ impl Engine {
             tool: call.tool,
             key,
             created_ms: crate::now_ms(),
+            lane: tool.lane(&plan),
+            live: Live::default(),
+            reply_bytes: config.limits.reply_bytes,
             plan,
             always_ask: options.always_ask,
             phase: watch::Sender::new(Phase::new(if asking { Status::AwaitingApproval } else { Status::Running })),
@@ -271,14 +329,14 @@ impl Engine {
             delivered: AtomicBool::new(false),
         });
         if let Some(existing) = self.enter(&operation, asking, options.rerun)? {
-            return Ok(self.wait(existing, options.no_wait, 1).await);
+            return Ok(existing);
         }
         if asking {
             self.note(&operation, "asked", json!({}));
         }
         self.inner.changed();
         tokio::spawn(drive(self.clone(), tool, operation.clone(), config, asking.then_some(receive)));
-        Ok(self.wait(operation, options.no_wait, 1).await)
+        Ok(operation)
     }
 
     /// Add an operation, unless an identical one got in while this was planned.
@@ -300,22 +358,24 @@ impl Engine {
         find(&lock(&self.inner.operations), key, rerun)
     }
 
-    async fn wait(&self, operation: Arc<Operation>, no_wait: bool, from_line: usize) -> Reply {
-        let limits = self.config().limits.clone();
-        let mut phase = operation.phase.subscribe();
+    async fn wait(&self, operation: Arc<Operation>, no_wait: bool) -> Reply {
         if !no_wait {
-            let mut waiter = Waiter::new(&operation);
-            let _ = tokio::time::timeout(Duration::from_secs(limits.inline_wait_seconds), phase.wait_for(|p| p.status.is_final())).await;
-            waiter.answered = true;
-            if !operation.status().is_final() {
-                operation.detached.store(true, Ordering::SeqCst);
-            }
+            self.hold(&operation).await;
         }
-        let current = operation.phase.borrow().clone();
-        if current.status.is_final() && !no_wait {
-            operation.delivered.store(true, Ordering::SeqCst);
+        operation.reply(1, operation.reply_bytes)
+    }
+
+    /// Keep a client waiting until there is a result, but no longer than its patience.
+    async fn hold(&self, operation: &Arc<Operation>) {
+        let patience = Duration::from_secs(self.config().limits.inline_wait_seconds);
+        let mut waiter = Waiter::new(operation);
+        let _ = tokio::time::timeout(patience, operation.settled()).await;
+        waiter.answered = true;
+        if operation.status().is_final() {
+            operation.deliver();
+        } else {
+            operation.detached.store(true, Ordering::SeqCst);
         }
-        reply(&operation, &current, from_line, limits.reply_bytes)
     }
 
     async fn wait_call(&self, connection: &str, args: Value) -> Result<Reply, ToolError> {
@@ -327,11 +387,49 @@ impl Engine {
             from_line: usize,
         }
         let args: Args = serde_json::from_value(args).map_err(|e| ToolError::new(ErrorCode::InvalidArguments, e.to_string()))?;
-        let operation = self
-            .find(&args.operation_id)
-            .filter(|o| o.connection == connection)
-            .ok_or_else(|| ToolError::new(ErrorCode::NotFound, "There is no such operation. It may belong to an earlier session."))?;
-        Ok(self.wait(operation, false, args.from_line.max(1)).await)
+        let operation = self.owned(connection, &args.operation_id)?;
+        self.hold(&operation).await;
+        Ok(operation.reply(args.from_line.max(1), self.config().limits.reply_bytes))
+    }
+
+    /// End one operation. Only the connection that started it may ask.
+    async fn stop_call(&self, connection: &str, args: Value) -> Result<Reply, ToolError> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Args {
+            operation_id: String,
+        }
+        let args: Args = serde_json::from_value(args).map_err(|e| ToolError::new(ErrorCode::InvalidArguments, e.to_string()))?;
+        let operation = self.owned(connection, &args.operation_id)?;
+        operation.stop();
+        let mut phase = operation.phase.subscribe();
+        let _ = tokio::time::timeout(Duration::from_secs(10), phase.wait_for(|p| p.status.is_final())).await;
+        operation.deliver();
+        let reply = operation.reply(1, operation.reply_bytes);
+        // Stopping succeeded, whatever became of the operation.
+        Ok(Reply { status: Status::Ok, code: None, ..reply })
+    }
+
+    fn list_call(&self, connection: &str) -> Reply {
+        const ENDED: usize = 15;
+        let operations: Vec<_> = lock(&self.inner.operations).iter().filter(|o| o.connection == connection).cloned().collect();
+        let (active, ended): (Vec<_>, Vec<_>) = operations.iter().partition(|o| !o.status().is_final());
+        let line = |o: &Arc<Operation>| {
+            let status = json!(o.status());
+            let age = crate::now_ms().saturating_sub(o.created_ms) / 1000;
+            let summary = display::shorten(&redact::redact(&display::visible(&o.plan.summary)).0, 160);
+            format!("{}  {}, begun {age} s ago  {summary}\n", o.id, status.as_str().unwrap_or_default())
+        };
+        let mut text = format!("{} under way\n", active.len());
+        text.extend(active.iter().map(|o| line(o)));
+        text.push_str("\nEnded last\n");
+        text.extend(ended.iter().rev().take(ENDED).map(|o| line(o)));
+        Reply { v: VERSION, status: Status::Ok, operation_id: None, code: None, truncated: ended.len() > ENDED, redactions: 0, text }
+    }
+
+    fn owned(&self, connection: &str, id: &str) -> Result<Arc<Operation>, ToolError> {
+        let gone = || ToolError::new(ErrorCode::NotFound, "There is no such operation. It may belong to an earlier session.");
+        self.find(id).filter(|o| o.connection == connection).ok_or_else(gone)
     }
 
     fn find(&self, id: &str) -> Option<Arc<Operation>> {
@@ -347,8 +445,7 @@ impl Engine {
     /// Result as the relay shows it. Does not count as delivery to a client.
     pub fn result(&self, id: &str) -> Option<Reply> {
         let operation = self.find(id)?;
-        let phase = operation.phase.borrow().clone();
-        Some(reply(&operation, &phase, 1, self.config().limits.reply_bytes))
+        Some(operation.reply(1, operation.reply_bytes))
     }
 
     pub fn decide(&self, id: &str, decision: Decision) -> Result<(), String> {
@@ -463,6 +560,7 @@ async fn drive(
     };
     lock(&operation.decision).take();
     operation.phase.send_replace(phase);
+    operation.live.clear();
     engine.inner.changed();
 }
 
@@ -505,14 +603,22 @@ async fn approve(
 }
 
 async fn run(engine: &Engine, tool: Arc<dyn Tool>, operation: &Arc<Operation>, config: Arc<Config>) -> Phase {
-    let slots = match operation.plan.capability {
-        Capability::Command { .. } => &engine.inner.commands,
-        _ => &engine.inner.calls,
+    let slots = match operation.lane {
+        Lane::Call => Some(&engine.inner.calls),
+        Lane::Command => Some(&engine.inner.commands),
+        Lane::Agent => Some(&engine.inner.agents),
+        Lane::Batch | Lane::Background => None,
+    };
+    let slot = async {
+        match slots {
+            Some(slots) => slots.acquire().await.ok(),
+            None => None,
+        }
     };
     let cancelled = || Phase::ended(Status::Cancelled, "Cancelled.");
     let _slot = tokio::select! {
         () = operation.cancel.cancelled() => return cancelled(),
-        slot = slots.acquire() => slot,
+        slot = slot => slot,
     };
     let context = Context {
         config,
@@ -523,6 +629,7 @@ async fn run(engine: &Engine, tool: Arc<dyn Tool>, operation: &Arc<Operation>, c
             let (engine, connection) = (engine.clone(), operation.connection.clone());
             move |id| engine.find(id).filter(|o| o.connection == connection).map(|o| o.status())
         }),
+        live: operation.live.clone(),
     };
     // A separate task, so that a panic in a tool becomes an error and not a hang.
     let task = tokio::spawn({
@@ -531,7 +638,11 @@ async fn run(engine: &Engine, tool: Arc<dyn Tool>, operation: &Arc<Operation>, c
     });
     let result = task.await;
     if operation.cancel.is_cancelled() {
-        return cancelled();
+        // What it printed until then is often the reason it was stopped.
+        return match result {
+            Ok(Ok(output)) => Phase { status: Status::Cancelled, code: None, ..Phase::finished(output) },
+            _ => cancelled(),
+        };
     }
     match result {
         Err(_) => Phase::failed(ErrorCode::Failed, "The tool failed unexpectedly."),
@@ -566,8 +677,41 @@ impl Phase {
 }
 
 impl Operation {
-    fn status(&self) -> Status {
+    pub(crate) fn status(&self) -> Status {
         self.phase.borrow().status
+    }
+
+    /// Returns once there is a result, or for a background command once it seems to run well.
+    pub(crate) async fn settled(&self) {
+        let mut phase = self.phase.subscribe();
+        if self.lane == Lane::Background {
+            let _ = phase.wait_for(|p| p.status != Status::AwaitingApproval).await;
+            let _ = tokio::time::timeout(FIRST_LOOK, phase.wait_for(|p| p.status.is_final())).await;
+        } else {
+            let _ = phase.wait_for(|p| p.status.is_final()).await;
+        }
+    }
+
+    pub(crate) fn stop(&self) {
+        self.cancel.cancel();
+    }
+
+    /// The client has the result, so an identical call means that it wants a new one.
+    pub(crate) fn deliver(&self) {
+        if self.status().is_final() {
+            self.delivered.store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub(crate) fn reply(&self, from_line: usize, max_bytes: usize) -> Reply {
+        let phase = self.phase.borrow().clone();
+        reply(self, &phase, from_line, max_bytes)
+    }
+
+    /// Output of a running tool, cleaned.
+    fn so_far(&self) -> Option<String> {
+        let text = redact::redact(&self.live.text()?).0.into_owned();
+        (!text.trim().is_empty()).then_some(text)
     }
 
     fn can_allow_session(&self) -> bool {
@@ -596,6 +740,7 @@ impl Operation {
             summary: display::visible(&self.plan.summary),
             preview: display::visible(&self.plan.preview),
             warnings: self.plan.warnings.clone(),
+            output: (self.status() == Status::Running && self.lane != Lane::Batch).then(|| self.so_far()).flatten(),
             can_allow_session: self.can_allow_session(),
         }
     }
@@ -657,11 +802,22 @@ fn reply(operation: &Operation, phase: &Phase, from_line: usize, max_bytes: usiz
         Status::AwaitingApproval => format!(
             "Waiting for the user to approve this on their computer. Do not repeat the call. Tell the user, then call {WAIT_TOOL} with this operation_id."
         ),
-        Status::Running => format!(
-            "Still running after {} s. Do not repeat the call. Call {WAIT_TOOL} with this operation_id. If it needs many more minutes, \
-             end your turn and ask the user to write \"continue\"; the work goes on and the result is kept.",
-            crate::now_ms().saturating_sub(operation.created_ms) / 1000
-        ),
+        Status::Running => {
+            let seconds = crate::now_ms().saturating_sub(operation.created_ms) / 1000;
+            let mut text = match operation.lane {
+                Lane::Background => format!(
+                    "Runs in the background since {seconds} s, until {STOP_TOOL} is called with this operation_id. {WAIT_TOOL} shows new output."
+                ),
+                _ => format!(
+                    "Still running after {seconds} s. Do not repeat the call. Call {WAIT_TOOL} with this operation_id, or do other work meanwhile. \
+                     If it needs many more minutes, end your turn and ask the user to write \"continue\"; the work goes on and the result is kept."
+                ),
+            };
+            if let Some(so_far) = operation.so_far() {
+                text.push_str(&format!("\nSo far:\n{so_far}"));
+            }
+            text
+        }
         _ if from_line > 1 => {
             let page = budget::page(&phase.text, from_line, usize::MAX, max_bytes);
             truncated = page.next_line.is_some();
@@ -709,22 +865,33 @@ fn canonical(value: &Value) -> String {
     }
 }
 
-fn wait_spec() -> ToolSpec {
-    ToolSpec {
-        name: WAIT_TOOL.into(),
+/// Tools about operations themselves.
+fn own_specs() -> Vec<ToolSpec> {
+    let id = json!({ "type": "string" });
+    let spec = |name: &str, title: &str, description: &str, properties: Value, read_only: bool| ToolSpec {
+        name: name.into(),
         version: 1,
-        title: "Wait for an operation".into(),
-        description: "Get the result of a call that returned awaiting_approval or running, or more of a long output.".into(),
+        title: title.into(),
+        description: description.into(),
         input_schema: json!({
             "type": "object",
-            "properties": {
-                "operation_id": { "type": "string" },
-                "from_line": { "type": "integer", "minimum": 1, "description": "Read the output from this line on" }
-            },
-            "required": ["operation_id"],
+            "required": if properties.get("operation_id").is_some() { vec!["operation_id"] } else { vec![] },
+            "properties": properties,
             "additionalProperties": false
         }),
-        read_only: true,
-        destructive: false,
-    }
+        read_only,
+        destructive: !read_only,
+    };
+    let from_line = json!({ "type": "integer", "minimum": 1, "description": "Read the output from this line on" });
+    vec![
+        spec(
+            WAIT_TOOL,
+            "Wait for an operation",
+            "Get the result of a call that returned awaiting_approval or running, its output so far, or more of a long output.",
+            json!({ "operation_id": id.clone(), "from_line": from_line }),
+            true,
+        ),
+        spec(LIST_TOOL, "List operations", "Show what runs now and what ended last, also from earlier chats.", json!({}), true),
+        spec(STOP_TOOL, "Stop an operation", "End a running command, agent or batch.", json!({ "operation_id": id }), false),
+    ]
 }

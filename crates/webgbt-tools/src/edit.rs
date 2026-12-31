@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use cap_std::fs::{Dir, OpenOptions};
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ struct Args {
     edits: Vec<Edit>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Edit {
     path: String,
@@ -54,7 +54,7 @@ impl Tool for EditFiles {
             version: 1,
             title: "Edit files".into(),
             description: "Make one or more edits as a single change. Each replaces old_text, which must occur exactly once in the file, with new_text. \
-                          An empty old_text creates a new file. Either all edits are made or none."
+                          An empty old_text creates a new file, with its folders. Either all edits are made or none."
                 .into(),
             input_schema: json!({
                 "type": "object",
@@ -84,10 +84,7 @@ impl Tool for EditFiles {
         if args.edits.is_empty() || args.edits.len() > MAX_EDITS {
             return Err(ToolError::new(ErrorCode::InvalidArguments, format!("Give 1 to {MAX_EDITS} edits.")));
         }
-        let mut changes: Vec<Change> = Vec::new();
-        for edit in args.edits {
-            add(config, &mut changes, edit)?;
-        }
+        let changes = work_out(config, &args.edits)?;
         let root = changes[0].place.root.name.clone();
         if changes.iter().any(|c| c.place.root.name != root) {
             return Err(ToolError::new(ErrorCode::InvalidArguments, "Edits in different folders need separate calls."));
@@ -108,18 +105,33 @@ impl Tool for EditFiles {
             summary: format!("Edit {}", names.join(", ")),
             preview,
             warnings: if runs.is_empty() { vec![] } else { vec![format!("Other programs may run what is in {}.", runs.join(", "))] },
-            data: Box::new(changes),
+            data: Box::new((changes, args.edits)),
         })
     }
     fn run<'a>(&'a self, context: Context, plan: &'a Plan) -> RunFuture<'a> {
         Box::pin(async move {
             // Short and not interruptible: a half-done edit is worse than a finished one.
-            let changes = plan.data.downcast_ref::<Vec<Change>>().ok_or_else(blocking_failed)?.clone();
-            tokio::task::spawn_blocking(move || apply(&changes, &context.state, &context.operation_id))
-                .await
-                .map_err(|_| blocking_failed())?
+            let (changes, edits) = plan.data.downcast_ref::<(Vec<Change>, Vec<Edit>)>().ok_or_else(blocking_failed)?.clone();
+            tokio::task::spawn_blocking(move || {
+                // Calls run side by side, but checking and writing files must not interleave.
+                static TURN: Mutex<()> = Mutex::new(());
+                let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+                // Nobody approved an exact diff, so the edit is made on the file as it is now.
+                let changes = if context.config.full_access { work_out(&context.config, &edits)? } else { changes };
+                apply(&changes, &context.state, &context.operation_id)
+            })
+            .await
+            .map_err(|_| blocking_failed())?
         })
     }
+}
+
+fn work_out(config: &Config, edits: &[Edit]) -> Result<Vec<Change>, ToolError> {
+    let mut changes = Vec::new();
+    for edit in edits {
+        add(config, &mut changes, edit.clone())?;
+    }
+    Ok(changes)
 }
 
 /// Work out one edit on top of the earlier ones.
@@ -136,6 +148,15 @@ fn add(config: &Config, changes: &mut Vec<Change>, edit: Edit) -> Result<(), Too
     if edit.old_text.is_empty() {
         let place = paths::new_file(config, &edit.path)?;
         refuse_git(&place)?;
+        let place = match place.open_root()?.symlink_metadata(&place.real) {
+            // An empty file has no text to name, and nothing to lose.
+            Ok(found) if found.is_file() && found.len() == 0 => {
+                let (text, hash) = load(&place.open_root()?, &place)?;
+                changes.push(Change { place, old: text, content: edit.new_text, before: Some(hash) });
+                return Ok(());
+            }
+            _ => place,
+        };
         let planned = changes.iter().any(|c| c.place.root.name == place.root.name && c.place.real == place.real);
         if planned || place.open_root()?.symlink_metadata(&place.real).is_ok() {
             return Err(conflict(format!("{} already exists. Give the old_text to replace.", place.shown())));
@@ -281,9 +302,12 @@ fn apply(changes: &[Change], state: &Path, operation: &str) -> Result<Output, To
     forget_old(&folder);
 
     for (index, change) in changes.iter().enumerate() {
+        let parent = change.place.real.parent().filter(|p| !p.as_os_str().is_empty());
         let result = match change.before {
             Some(_) => replace(&dir, &change.place.real, change.content.as_bytes()),
-            None => create(&dir, &change.place.real, change.content.as_bytes()),
+            None => {
+                parent.map_or(Ok(()), |p| dir.create_dir_all(p)).and_then(|()| create(&dir, &change.place.real, change.content.as_bytes()))
+            }
         };
         if let Err(error) = result {
             for done in changes[..index].iter().rev() {

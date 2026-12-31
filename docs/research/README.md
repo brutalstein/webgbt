@@ -92,6 +92,16 @@ With tools connected, a ChatGPT conversation already calls several tools in one 
 
 What no local tool can promise: that the model does everything asked, that it notices its own mistakes, or that a turn runs until the work is done. The saved plan makes gaps visible and asks for proof; it does not make them impossible.
 
+### Finding 6: Gemini, outside the US
+
+Read on 2026-12-31. Google's [help page](https://support.google.com/gemini/answer/17209137) opens custom connections on gemini.google.com only to adults with personal accounts in the US, in English. [Antigravity](https://antigravity.google/docs/faq), Google's agent app, is available in many more countries, Türkiye among them, also on the free plan, and [documents](https://antigravity.google/docs/mcp) local MCP servers. The older Gemini CLI no longer serves personal accounts.
+
+Whether another program may start Antigravity's command line is an open question that [users have asked](https://discuss.ai.google.dev/t/is-invoking-the-official-antigravity-cli-agy-print-from-a-third-party-developer-tool-an-acceptable-use/175462) and Google has not answered, so WebGBT does not do it.
+
+### Finding 7: helper agents on a ChatGPT plan
+
+OpenAI documents a [non-interactive mode](https://developers.openai.com/codex/noninteractive) of its Codex CLI, which reuses the user's own sign-in. That makes it the official way to run several agents side by side from a script. They draw on the plan's Codex allowance.
+
 ## Reuse decisions
 
 | Need | Chosen | Why |

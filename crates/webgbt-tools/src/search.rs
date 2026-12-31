@@ -110,7 +110,7 @@ fn search(plan: &SearchPlan, context: &Context) -> Result<Output, ToolError> {
     let started = Instant::now();
     let (mut out, mut found, mut files, mut redactions) = (String::new(), 0, 0, 0);
     let mut stopped = None;
-    'files: for entry in walk(&plan.place.absolute(), None) {
+    'files: for entry in walk(&plan.place.absolute(), None, &context.config) {
         if context.cancel.is_cancelled() {
             break;
         }

@@ -271,10 +271,10 @@ async fn a_panic_in_a_tool_is_an_error_and_not_a_crash() {
 #[tokio::test]
 async fn a_flood_of_requests_is_refused() {
     let b = bench(Limits::default());
-    for n in 0..16 {
+    for n in 0..40 {
         b.submit(json!({ "n": n }));
     }
-    b.pending(16).await;
+    b.pending(40).await;
     assert_eq!(b.submit(json!({"n": 99})).await.unwrap().code, Some(ErrorCode::Busy));
 }
 
@@ -318,12 +318,112 @@ async fn a_changed_or_broken_configuration_takes_effect_at_once() {
     let mut registry = Registry::default();
     registry.register(Scripted { starts: Arc::default(), cancels: Arc::default() });
     let engine = Engine::new(registry, config.clone(), Some(path.clone()), dir.path().into(), Audit::open(&dir.path().join("a")).unwrap());
-    assert_eq!(engine.tools().len(), 2);
+    let offered = |name: &str| engine.tools().iter().any(|tool| tool.name == name);
+    assert!(offered("work") && offered("run_many"));
     config.roots[0].commands = false;
     std::thread::sleep(Duration::from_millis(20));
     config.save(&path).unwrap();
-    assert_eq!(engine.tools().len(), 1);
+    assert!(!offered("work") && !offered("run_many") && offered("read_many"));
     std::thread::sleep(Duration::from_millis(20));
     std::fs::write(&path, "nonsense").unwrap();
     assert!(engine.config().roots.is_empty());
+}
+
+fn many(calls: &[Value]) -> ToolCall {
+    let calls: Vec<Value> = calls.iter().map(|args| json!({ "tool": "work", "args": args })).collect();
+    ToolCall { tool: "run_many".into(), args: json!({ "calls": calls }) }
+}
+
+fn own_tool(name: &str, args: Value) -> ToolCall {
+    ToolCall { tool: name.into(), args }
+}
+
+/// A bench on which nothing asks.
+fn open_bench(limits: Limits) -> Bench {
+    let b = bench(limits.clone());
+    let mut registry = Registry::default();
+    registry.register(Scripted { starts: b.starts.clone(), cancels: b.cancels.clone() });
+    let root = Root { name: "demo".into(), path: b.dir.path().into(), write: true, commands: true };
+    let config = Config { full_access: true, limits, roots: vec![root], ..Config::default() };
+    let engine = Engine::new(registry, config, None, b.dir.path().into(), Audit::open(&b.dir.path().join("open")).unwrap());
+    Bench { engine, ..b }
+}
+
+#[tokio::test]
+async fn a_batch_runs_side_by_side_and_answers_in_order() {
+    let b = open_bench(Limits::default());
+    let calls: Vec<Value> = (0..8).map(|n| json!({ "ms": 300, "text": format!("answer {n}") })).collect();
+    let begun = std::time::Instant::now();
+    let reply = b.engine.submit("a", many(&calls), SubmitOptions::default()).await;
+    assert!(begun.elapsed() < Duration::from_millis(1500), "{:?}", begun.elapsed());
+    assert_eq!(reply.status, Status::Ok, "{}", reply.text);
+    let places: Vec<usize> = (0..8).map(|n| reply.text.find(&format!("answer {n}")).unwrap()).collect();
+    assert!(places.is_sorted());
+    assert_eq!(b.starts.load(Ordering::SeqCst), 8);
+}
+
+#[tokio::test]
+async fn one_failure_in_a_batch_leaves_the_others_alone() {
+    let b = open_bench(Limits::default());
+    let reply = b
+        .engine
+        .submit("a", many(&[json!({"panic": true}), json!({"text": "fine"}), json!({"panic_in_plan": true})]), SubmitOptions::default())
+        .await;
+    assert_eq!(reply.status, Status::Ok);
+    assert!(
+        reply.text.contains("## 1. work: error") && reply.text.contains("fine") && reply.text.contains("## 3. work: error"),
+        "{}",
+        reply.text
+    );
+}
+
+#[tokio::test]
+async fn a_batch_asks_for_each_of_its_calls() {
+    let b = bench(Limits::default());
+    let engine = b.engine.clone();
+    let batch = tokio::spawn(async move { engine.submit("a", many(&[json!({"n": 1}), json!({"n": 2})]), SubmitOptions::default()).await });
+    let ids = b.pending(2).await;
+    assert_eq!(b.starts.load(Ordering::SeqCst), 0);
+    b.engine.decide(&ids[0], Decision::Once).unwrap();
+    b.engine.decide(&ids[1], Decision::Deny).unwrap();
+    let reply = batch.await.unwrap();
+    assert!(reply.text.contains(": ok") && reply.text.contains(": denied"), "{}", reply.text);
+    assert_eq!(b.starts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_batch_cannot_hold_batches_or_call_itself_reading() {
+    let b = open_bench(Limits::default());
+    let submit = async |tool: &str, inner: &str| {
+        let call = own_tool(tool, json!({ "calls": [{ "tool": "work", "args": {} }, { "tool": inner, "args": {} }] }));
+        b.engine.submit("a", call, SubmitOptions::default()).await.code
+    };
+    assert_eq!(submit("run_many", "run_many").await, Some(ErrorCode::InvalidArguments));
+    assert_eq!(submit("run_many", "stop_operation").await, Some(ErrorCode::InvalidArguments));
+    assert_eq!(submit("read_many", "work").await, Some(ErrorCode::InvalidArguments));
+    assert_eq!(b.starts.load(Ordering::SeqCst), 0, "a refused batch starts nothing");
+}
+
+#[tokio::test]
+async fn a_long_batch_shows_what_is_ready_and_can_be_stopped() {
+    let b = open_bench(Limits { inline_wait_seconds: 1, ..Limits::default() });
+    let calls = many(&[json!({"text": "early"}), json!({"ms": 60_000})]);
+    let first = b.engine.submit("a", calls, SubmitOptions::default()).await;
+    assert_eq!(first.status, Status::Running);
+    assert!(first.text.contains("early") && first.text.contains("## 2. work: running"), "{}", first.text);
+
+    let id = first.operation_id.unwrap();
+    let other = b.engine.submit("b", own_tool("stop_operation", json!({"operation_id": id})), SubmitOptions::default()).await;
+    assert_eq!(other.code, Some(ErrorCode::NotFound), "another connection cannot stop it");
+    let list = b.engine.submit("a", own_tool("list_operations", json!({})), SubmitOptions::default()).await;
+    assert!(list.text.starts_with("2 under way") && list.text.contains(&id), "{}", list.text);
+    let stopped = b.engine.submit("a", own_tool("stop_operation", json!({"operation_id": id})), SubmitOptions::default()).await;
+    assert_eq!(stopped.status, Status::Ok);
+    for _ in 0..100 {
+        if b.cancels.load(Ordering::SeqCst) == 1 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the call inside the batch was not stopped");
 }

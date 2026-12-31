@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ use crate::read::{load, size, walk};
 use crate::{blocking_failed, outline, parse, plan};
 
 const MAX_FILES: usize = 50_000;
+const TIME_LIMIT: Duration = Duration::from_secs(10);
 
 /// One call that lets a new chat find its way around, and pick up where the last one stopped.
 pub struct ProjectOverview;
@@ -104,8 +105,11 @@ fn overview(place: &Place, context: &Context) -> Result<Output, ToolError> {
     let mut recent: Vec<(SystemTime, String)> = Vec::new();
     let mut keys: Vec<(usize, usize, std::path::PathBuf)> = Vec::new();
     let mut count = 0;
-    for entry in walk(&start, None).flatten() {
-        if context.cancel.is_cancelled() || count == MAX_FILES {
+    let begun = Instant::now();
+    let mut stopped = false;
+    for entry in walk(&start, None, &context.config).flatten() {
+        if context.cancel.is_cancelled() || count == MAX_FILES || begun.elapsed() > TIME_LIMIT {
+            stopped = true;
             break;
         }
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
@@ -134,7 +138,7 @@ fn overview(place: &Place, context: &Context) -> Result<Output, ToolError> {
         }
     }
 
-    let mut out = format!("{}: {count} files{}\n", place.shown(), if count == MAX_FILES { " (counting stopped there)" } else { "" });
+    let mut out = format!("{}: {count} files{}\n", place.shown(), if stopped { " (counting stopped there)" } else { "" });
     let mut kinds: Vec<_> = kinds.into_iter().collect();
     kinds.sort_by_key(|(_, (_, bytes))| std::cmp::Reverse(*bytes));
     let kinds: Vec<String> = kinds.iter().take(8).map(|(kind, (files, bytes))| format!("{kind} {files} ({})", size(*bytes))).collect();
@@ -142,8 +146,8 @@ fn overview(place: &Place, context: &Context) -> Result<Output, ToolError> {
         out.push_str(&format!("Languages: {}\n", kinds.join(", ")));
     }
 
-    if place.real.as_os_str().is_empty() {
-        out.push_str(&match plan::load(&context.state, &place.root.name) {
+    if plan::folder_of(place).is_some() {
+        out.push_str(&match plan::load(&context.state, place) {
             Some(plan) => format!("\n## Saved plan\n{}", plan.render(true)),
             None => "\nNo saved plan. For work with several steps, save one with update_plan.\n".into(),
         });

@@ -1,5 +1,7 @@
 # ADR 4: Approvals live on this computer, and stay out of the model's reach
 
+> For one's own computer this can be switched off as a whole, see [ADR 9](0009-full-access.md).
+
 **Status:** accepted, 2026-12-30
 
 **Context.** Provider confirmations differ by plan, can be remembered or switched off, and cannot show local facts such as a resolved program path. The model may be steered by text it reads.

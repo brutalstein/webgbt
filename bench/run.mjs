@@ -98,6 +98,18 @@ await client.close();
 await bridged.close();
 await w.stop();
 
+// Many things at once: eight programs of one second each, in one call.
+const open = await start({ serve: ["--full-access"] });
+const wide = new Client({ name: "bench", version: "1.0.0" });
+await wide.connect(new StreamableHTTPClientTransport(new URL(open.mcpUrl), { requestInit: { headers: { authorization: `Bearer ${open.keys.generic}` } } }));
+const second = { tool: "run_command", args: { cwd: "demo", program: "node", args: ["-e", "setTimeout(() => console.log('done'), 1000)"] } };
+const batchBegin = performance.now();
+const batch = textOf(await wide.callTool({ name: "run_many", arguments: { calls: Array.from({ length: 8 }, (_, n) => ({ ...second, args: { ...second.args, args: [...second.args.args, String(n)] } })) } }));
+const batchTime = performance.now() - batchBegin;
+if (batch.match(/^done$/gm)?.length !== 8) wrong++;
+await wide.close();
+await open.stop();
+
 const text = `# Benchmarks
 
 Written by \`node bench/run.mjs --write\` on ${new Date().toISOString().slice(0, 10)}. Version ${JSON.parse(execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], { cwd: root, encoding: "utf8" })).packages[0].version}, release build.
@@ -119,6 +131,10 @@ Machine: ${platform()} ${release()}, ${cpus()[0].model.trim()}, ${cpus().length}
 | Call | Runs | Median | 95th percentile | Slowest |
 | --- | ---: | ---: | ---: | ---: |
 ${Object.entries(rows).map(([name, r]) => `| ${name} | ${r.count} | ${ms(r.p50)} | ${ms(r.p95)} | ${ms(r.max)} |`).join("\n")}
+
+## Many things at once
+
+Eight commands that take one second each, in one \`run_many\` call: **${ms(batchTime)}** until all results are there.
 
 ## Reliability
 

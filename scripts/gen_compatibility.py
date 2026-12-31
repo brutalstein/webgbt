@@ -14,7 +14,7 @@ def cell(items):
 
 
 def render():
-    order = ["chatgpt", "claude", "gemini", "grok", "mistral", "perplexity", "deepseek", "generic"]
+    order = ["chatgpt", "claude", "gemini", "antigravity", "grok", "mistral", "perplexity", "deepseek", "generic"]
     rows = [json.loads((ROOT / "providers" / f"{name}.json").read_text("utf-8")) for name in order]
     runs = json.loads(VERIFIED.read_text("utf-8"))["runs"]
     out = [

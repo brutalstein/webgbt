@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "id": "antigravity",
+  "checked": "2026-12-31",
+  "name": "Gemini in Antigravity",
+  "url": "https://antigravity.google",
+  "mcp": {
+    "status": "documented",
+    "transport": [
+      "stdio",
+      "local-http"
+    ],
+    "auth": [
+      "none",
+      "header-key"
+    ],
+    "plans": {
+      "Personal Google accounts": "Adults in Google's supported countries, also on the free plan"
+    },
+    "limits": [
+      "A desktop app and a terminal program, not a website",
+      "Asks before each tool until the user allows webgbt/* in its permissions"
+    ],
+    "webgbt": "supported"
+  },
+  "relay": {
+    "status": "not-needed",
+    "note": "Connects directly on the same computer."
+  },
+  "sources": [
+    "https://antigravity.google/docs/mcp",
+    "https://antigravity.google/docs/permissions",
+    "https://antigravity.google/docs/faq"
+  ],
+  "connect": [
+    "Keep `webgbt` running.",
+    "In Antigravity open the MCP servers list and restart it, or start Antigravity again. webgbt is now in the list.",
+    "If Antigravity should not ask for each tool either: Settings, Permissions, Tool permissions, MCP tools, Add, Allow, and type webgbt/*",
+    "Choose a Gemini model and say what you want."
+  ]
+}

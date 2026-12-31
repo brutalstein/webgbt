@@ -45,6 +45,9 @@ pre .del { background: var(--del); }
 .warning { color: var(--warn); margin: .3rem 0; }
 .problem, .error, .denied, .cancelled, .expired { color: var(--bad); }
 .ok { color: var(--accent); }
+#full { margin: 1rem 1.2rem 0; padding: .5rem 1rem; display: flex; gap: 1rem; align-items: center; background: var(--card); border: 2px solid var(--warn); border-radius: 10px; }
+#full .grow { flex: 1; }
+pre.live { max-height: 9rem; margin: .3rem 0; font-size: 12px; }
 #notice { margin: 1rem 1.2rem; padding: .8rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
 ol, ul { margin: 0; padding: 0; list-style: none; }
 li { padding: .35rem 0; border-top: 1px solid var(--line); display: flex; gap: .6rem; align-items: baseline; }

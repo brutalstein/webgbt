@@ -1,6 +1,7 @@
 //! Provider-independent engine. Knows nothing about HTTP, MCP or any provider.
 
 pub mod audit;
+mod batch;
 pub mod budget;
 pub mod config;
 pub mod display;

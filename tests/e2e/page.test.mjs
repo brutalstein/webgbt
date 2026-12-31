@@ -47,6 +47,25 @@ describe("the console page", () => {
     (await page.buttonNamed("Check the request")).click();
   };
 
+  test("full access is explained before it is given, and ends with one press", async () => {
+    const banner = page.document.getElementById("full");
+    await page.find("the folder", () => page.document.getElementById("access").textContent.includes("demo"));
+    assert.equal(banner.hidden, true);
+    assert.match(page.document.getElementById("access").textContent, /make it run a command/);
+    (await page.buttonNamed("Give full access")).click();
+    await page.find("the banner", () => !banner.hidden && /nothing asks/.test(banner.textContent));
+    (await page.buttonNamed("Ask me again")).click();
+    await page.find("the end of it", () => banner.hidden);
+  });
+
+  test("following the clipboard replaces pasting by hand until it is switched off", async () => {
+    const byHand = page.document.getElementById("byHand");
+    (await page.buttonNamed("Follow the clipboard")).click();
+    await page.find("the clipboard's state", () => byHand.hidden && page.document.getElementById("clipboard").textContent.length > 20);
+    (await page.buttonNamed("Do it by hand")).click();
+    await page.find("the box to paste in", () => !byHand.hidden);
+  });
+
   test("reads a file from pasted text to copied result", async () => {
     await page.find("the folder", () => page.document.getElementById("access").textContent.includes("demo"));
     (await page.buttonNamed("1. Copy the starting message")).click();

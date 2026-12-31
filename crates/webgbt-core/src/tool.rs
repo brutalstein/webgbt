@@ -4,7 +4,7 @@ use std::any::Any;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -26,6 +26,8 @@ pub enum Need {
 pub enum Capability {
     /// Names of the opened folders. Reveals nothing inside them.
     ListRoots,
+    /// Start other calls, each of which needs its own permission.
+    Batch,
     Read {
         root: String,
     },
@@ -64,6 +66,7 @@ impl Capability {
     pub fn root(&self) -> Option<&str> {
         match self {
             Capability::ListRoots
+            | Capability::Batch
             | Capability::SeeExtensions
             | Capability::Download { .. }
             | Capability::EnableExtension { .. }
@@ -78,6 +81,7 @@ impl Capability {
     pub fn kind(&self) -> &'static str {
         match self {
             Capability::ListRoots => "list_roots",
+            Capability::Batch => "batch",
             Capability::Read { .. } => "read",
             Capability::Write { .. } => "write",
             Capability::Command { .. } => "command",
@@ -120,6 +124,36 @@ pub struct Output {
     pub redactions: u32,
 }
 
+/// Which queue a call waits in. A long call must not keep short ones waiting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    Call,
+    Command,
+    Agent,
+    /// Only starts others, so it takes nobody's place.
+    Batch,
+    /// Keeps running until it is stopped, and nobody waits for its end.
+    Background,
+}
+
+/// Where a running tool shows its output so far.
+#[derive(Clone, Default)]
+pub struct Live(Arc<Mutex<Option<LiveText>>>);
+type LiveText = Arc<dyn Fn() -> String + Send + Sync>;
+
+impl Live {
+    pub fn show(&self, text: impl Fn() -> String + Send + Sync + 'static) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(text));
+    }
+    pub fn text(&self) -> Option<String> {
+        let text = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        text.map(|text| text())
+    }
+    pub(crate) fn clear(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
 /// Looks up how an operation ended.
 pub type Outcome = Arc<dyn Fn(&str) -> Option<Status> + Send + Sync>;
 
@@ -132,6 +166,7 @@ pub struct Context {
     pub operation_id: String,
     /// Outcome of an earlier operation of the same connection.
     pub outcome: Outcome,
+    pub live: Live,
 }
 
 pub type RunFuture<'a> = Pin<Box<dyn Future<Output = Result<Output, ToolError>> + Send + 'a>>;
@@ -144,6 +179,10 @@ pub trait Tool: Send + Sync + 'static {
     /// Check the arguments and describe the effect. Must not change anything.
     /// May block; the engine calls it off the async threads.
     fn plan(&self, config: &Arc<Config>, args: Value) -> Result<Plan, ToolError>;
+
+    fn lane(&self, plan: &Plan) -> Lane {
+        if matches!(plan.capability, Capability::Command { .. }) { Lane::Command } else { Lane::Call }
+    }
 
     /// Carry out a plan this tool made. Must stop soon after `context.cancel`.
     fn run<'a>(&'a self, context: Context, plan: &'a Plan) -> RunFuture<'a>;

@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use webgbt_core::config::write_private;
+use webgbt_core::config::{valid_name, write_private};
 use webgbt_core::tool::{Capability, Context, Need, Output, RunFuture, Shorten, Tool};
-use webgbt_core::{Config, display, now_ms, redact};
+use webgbt_core::{Config, display, now_ms, redact, sha256_hex};
 use webgbt_protocol::{ErrorCode, Status, ToolError, ToolSpec};
 
-use crate::{blocking_failed, parse, paths};
+use crate::paths::{self, Place, shown};
+use crate::{blocking_failed, parse};
 
 const MAX_ITEMS: usize = 100;
 const MAX_TEXT: usize = 500;
@@ -48,6 +49,9 @@ pub struct Note {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedPlan {
+    /// The folder it belongs to, as it is shown.
+    #[serde(default)]
+    pub folder: String,
     pub goal: String,
     /// The user's request, word for word.
     pub request: String,
@@ -93,12 +97,38 @@ impl SavedPlan {
     }
 }
 
-fn file(state: &Path, root: &str) -> PathBuf {
-    state.join("plans").join(format!("{}.json", root.to_lowercase()))
+/// Name of the file for a folder's plan. An opened folder is known by its name;
+/// with full access any folder can have a plan, known by its path.
+pub fn folder_of(place: &Place) -> Option<String> {
+    let whole = place.real.as_os_str().is_empty();
+    if valid_name(&place.root.name).is_ok() {
+        return whole.then(|| place.root.name.to_lowercase());
+    }
+    let last = place.real.file_name().filter(|_| place.absolute().is_dir())?.to_string_lossy();
+    let last: String = last.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(30).collect();
+    let path = if cfg!(windows) { place.shown().to_lowercase() } else { place.shown() };
+    Some(format!("{}-{}", last.to_lowercase(), &sha256_hex(path.as_bytes())[..12]))
 }
 
-pub fn load(state: &Path, root: &str) -> Option<SavedPlan> {
-    serde_json::from_slice(&std::fs::read(file(state, root)).ok()?).ok()
+fn file(state: &Path, folder: &str) -> PathBuf {
+    state.join("plans").join(format!("{folder}.json"))
+}
+
+fn read(path: &Path) -> Option<SavedPlan> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+pub fn load(state: &Path, place: &Place) -> Option<SavedPlan> {
+    read(&file(state, &folder_of(place)?))
+}
+
+/// The plans worked on last, newest first.
+pub fn recent(state: &Path, most: usize) -> Vec<SavedPlan> {
+    let files = std::fs::read_dir(state.join("plans")).into_iter().flatten().flatten().map(|entry| entry.path());
+    let mut plans: Vec<SavedPlan> = files.filter_map(|path| read(&path)).filter(|plan| !plan.folder.is_empty()).collect();
+    plans.sort_by_key(|plan| std::cmp::Reverse(plan.updated_ms));
+    plans.truncate(most);
+    plans
 }
 
 pub struct UpdatePlan;
@@ -176,9 +206,9 @@ impl Tool for UpdatePlan {
         let args: Args = parse(args)?;
         let invalid = |text: String| ToolError::new(ErrorCode::InvalidArguments, text);
         let place = paths::existing(config, &args.folder)?;
-        if !place.real.as_os_str().is_empty() {
-            return Err(invalid(format!("A plan belongs to a whole folder: use \"{}\".", place.root.name)));
-        }
+        let Some(folder) = folder_of(&place) else {
+            return Err(invalid(format!("A plan belongs to a whole folder: use \"{}\".", shown(&place.root.name, Path::new("")))));
+        };
         let texts = args.add.iter().chain(&args.goal).chain(&args.note).chain(args.set.iter().map(|c| &c.evidence));
         if texts.clone().any(|t| t.chars().count() > MAX_TEXT) {
             return Err(invalid(format!("Keep each goal, item, note and evidence under {MAX_TEXT} characters.")));
@@ -200,17 +230,17 @@ impl Tool for UpdatePlan {
         }
         Ok(webgbt_core::tool::Plan {
             capability: Capability::Read { root: place.root.name.clone() },
-            summary: format!("Update the plan of {}", place.root.name),
+            summary: format!("Update the plan of {}", place.shown()),
             preview: args.goal.iter().chain(&args.add).map(|t| format!("{}\n", t.trim())).collect(),
             warnings: vec![],
-            data: Box::new((place.root.name, args)),
+            data: Box::new((folder, place.shown(), args)),
         })
     }
 
     fn run<'a>(&'a self, context: Context, plan: &'a webgbt_core::tool::Plan) -> RunFuture<'a> {
         Box::pin(async move {
-            let (root, args) = plan.data.downcast_ref::<(String, Args)>().ok_or_else(blocking_failed)?.clone();
-            tokio::task::spawn_blocking(move || apply(&context, &root, args)).await.map_err(|_| blocking_failed())?
+            let (file, folder, args) = plan.data.downcast_ref::<(String, String, Args)>().ok_or_else(blocking_failed)?.clone();
+            tokio::task::spawn_blocking(move || apply(&context, &file, &folder, args)).await.map_err(|_| blocking_failed())?
         })
     }
 }
@@ -219,17 +249,17 @@ fn tidy(text: &str) -> String {
     display::visible(redact::redact(text.trim()).0.as_ref()).replace('\n', " ")
 }
 
-fn apply(context: &Context, root: &str, args: Args) -> Result<Output, ToolError> {
+fn apply(context: &Context, name: &str, folder: &str, args: Args) -> Result<Output, ToolError> {
     // Two chats may update one plan; read, change and write must not interleave.
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let conflict = |text: String| ToolError::new(ErrorCode::Conflict, text);
     let failed = |e: std::io::Error| ToolError::new(ErrorCode::Failed, format!("The plan could not be saved: {e}"));
-    let path = file(&context.state, root);
-    let existing = load(&context.state, root);
+    let path = file(&context.state, name);
+    let existing = read(&path);
 
     let mut plan = match (args.goal, existing) {
-        (None, None) => return Err(conflict(format!("{root} has no plan yet. Begin one with goal, request and add."))),
+        (None, None) => return Err(conflict(format!("{folder} has no plan yet. Begin one with goal, request and add."))),
         (None, Some(plan)) => plan,
         (Some(_), Some(old)) if old.open() > 0 && !args.replace => {
             return Err(conflict(format!(
@@ -239,11 +269,19 @@ fn apply(context: &Context, root: &str, args: Args) -> Result<Output, ToolError>
         }
         (Some(goal), old) => {
             if let Some(old) = old {
-                let aside = path.with_file_name(format!("{}-{}.json", root.to_lowercase(), old.created_ms));
+                let aside = path.with_file_name("old").join(format!("{name}-{}.json", old.created_ms));
                 write_private(&aside, &serde_json::to_vec_pretty(&old).unwrap_or_default()).map_err(failed)?;
             }
             let request = redact::redact(args.request.as_deref().unwrap_or_default()).0.into_owned();
-            SavedPlan { goal: tidy(&goal), request, items: vec![], notes: vec![], created_ms: now_ms(), updated_ms: 0 }
+            SavedPlan {
+                folder: String::new(),
+                goal: tidy(&goal),
+                request,
+                items: vec![],
+                notes: vec![],
+                created_ms: now_ms(),
+                updated_ms: 0,
+            }
         }
     };
     if plan.items.len() + args.add.len() > MAX_ITEMS {
@@ -276,6 +314,7 @@ fn apply(context: &Context, root: &str, args: Args) -> Result<Output, ToolError>
         plan.notes.drain(..extra);
     }
     plan.updated_ms = now_ms();
+    plan.folder = folder.into();
     write_private(&path, &serde_json::to_vec_pretty(&plan).unwrap_or_default()).map_err(failed)?;
     Ok(Output { ok: true, text: plan.render(false), shorten: Shorten::Fits, truncated: false, redactions: 0 })
 }

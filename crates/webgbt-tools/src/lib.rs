@@ -1,5 +1,6 @@
 //! Built-in tools: files, search, edits and commands.
 
+pub mod agent;
 pub mod command;
 pub mod edit;
 mod outline;
@@ -21,6 +22,7 @@ pub fn registry() -> Registry {
     registry.register(plan::UpdatePlan);
     registry.register(edit::EditFiles);
     registry.register(command::RunCommand);
+    registry.register(agent::StartAgent);
     registry
 }
 

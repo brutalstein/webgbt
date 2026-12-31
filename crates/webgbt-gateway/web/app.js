@@ -34,6 +34,14 @@ const WORDS = {
     extensions: "Extensions", extensionsHint: "Let a chat install MCP servers, skills and plugins from a repository you name. Every download and every program asks you first. Programs made by others run with your own rights.",
     turnOn: "Allow extensions", turnOff: "Switch off", noExtensions: "Nothing is installed. Ask the chat, for example: install the skills of github.com/owner/repo.", refreshTools: "If ChatGPT does not see the new tools, press Refresh in the plugin's settings.",
     notEnabled: "not enabled", tools: "tools", skills: "skills", remove: "Remove", byHand: "added by hand", sessionTool: "Allow this tool until I close WebGBT",
+    clipOn: "Follow the clipboard", clipOff: "Do it by hand",
+    clipHint: "Fewer steps: press the copy button on the chat's block, wait a moment, and paste the result into the chat. WebGBT then looks at your clipboard and takes only blocks with this computer's code. Copy the starting message again after you switch this on.",
+    clip_waiting: "Following the clipboard. Copy the chat's block.", clip_working: "Working on the request…", clip_ready: "The result is on your clipboard. Paste it into the chat.",
+    clip_kept: "You copied something else meanwhile, so the result waits here.", clip_nocode: "This block has no code. Ask the chat to add the code from the starting message, or paste the starting message again.",
+    clip_unavailable: "This system has no clipboard that WebGBT can use.", clip_off: "",
+    fullAccess: "Full access", fullOn: "Full access is on. Every folder is open and nothing asks.", fullOff: "Ask me again",
+    fullHint: "Every folder on this computer becomes open, and commands and edits run without asking, until you switch it off. Text that the chat reads, such as a web page, could then make it run a command. Everyone who can use your connection can do the same, so do not share the plugin with your ChatGPT workspace. Use this only on your own computer.",
+    fullTurnOn: "Give full access",
     folders: "Folders", grants: "Allowed for now", open: "open", of: "of", undoFailed: "Not undone: ",
     awaiting_approval: "waiting", running: "running", ok: "done", error: "failed", denied: "declined", cancelled: "stopped", expired: "expired",
   },
@@ -68,6 +76,14 @@ const WORDS = {
     extensions: "Eklentiler", extensionsHint: "Sohbet, adını verdiğin bir depodan MCP sunucusu, beceri ve eklenti kurabilsin. Her indirme ve her program önce sana sorar. Başkalarının programları senin yetkilerinle çalışır.",
     turnOn: "Eklentilere izin ver", turnOff: "Kapat", noExtensions: "Kurulu bir şey yok. Sohbete söyleyebilirsin, örneğin: github.com/sahip/depo içindeki becerileri kur.", refreshTools: "ChatGPT yeni araçları görmezse eklentinin ayarlarında Refresh'e bas.",
     notEnabled: "açık değil", tools: "araç", skills: "beceri", remove: "Kaldır", byHand: "elle eklendi", sessionTool: "WebGBT kapanana kadar bu araca izin ver",
+    clipOn: "Panoyu izle", clipOff: "Elle yapacağım",
+    clipHint: "Daha az adım: sohbetin kod bloğundaki kopyala düğmesine bas, biraz bekle ve sonucu sohbete yapıştır. WebGBT bunun için panona bakar ve yalnızca bu bilgisayarın kodunu taşıyan blokları alır. Bunu açtıktan sonra başlangıç mesajını yeniden kopyala.",
+    clip_waiting: "Pano izleniyor. Sohbetin bloğunu kopyala.", clip_working: "İstek yapılıyor…", clip_ready: "Sonuç panonda. Sohbete yapıştır.",
+    clip_kept: "Bu arada başka bir şey kopyaladın, o yüzden sonuç burada bekliyor.", clip_nocode: "Bu blokta kod yok. Sohbetten başlangıç mesajındaki kodu eklemesini iste ya da başlangıç mesajını yeniden yapıştır.",
+    clip_unavailable: "Bu sistemde WebGBT'nin kullanabileceği bir pano yok.", clip_off: "",
+    fullAccess: "Tam erişim", fullOn: "Tam erişim açık. Bütün klasörler açık ve hiçbir şey sorulmuyor.", fullOff: "Yeniden bana sor",
+    fullHint: "Sen kapatana kadar bu bilgisayardaki bütün klasörler açılır, komutlar ve düzenlemeler sormadan çalışır. Sohbetin okuduğu bir metin, örneğin bir web sayfası, ona komut çalıştırtabilir. Bağlantını kullanabilen herkes de aynısını yapabilir, bu yüzden eklentiyi ChatGPT çalışma alanınla paylaşma. Bunu yalnızca kendi bilgisayarında kullan.",
+    fullTurnOn: "Tam erişim ver",
     folders: "Klasörler", grants: "Şimdilik izin verilenler", open: "açık", of: "/", undoFailed: "Geri alınamadı: ",
     awaiting_approval: "bekliyor", running: "çalışıyor", ok: "bitti", error: "hata", denied: "reddedildi", cancelled: "durduruldu", expired: "süresi doldu",
   },
@@ -160,9 +176,9 @@ function requestCard(op) {
 }
 
 /** The person is usually looking at the chat, not at this page. */
-function tell(op) {
+function tell(op, title = t("notifyTitle")) {
   if (typeof Notification === "undefined" || Notification.permission !== "granted" || !document.hidden) return;
-  const note = new Notification(t("notifyTitle"), { body: op.summary, tag: op.id });
+  const note = new Notification(title, { body: op.summary, tag: op.id });
   note.onclick = () => { window.focus(); note.close(); };
 }
 
@@ -192,7 +208,9 @@ function showActivity(operations, undoable) {
   const list = operations.filter((op) => op.status !== "awaiting_approval").reverse().slice(0, 25);
   $("activity").replaceChildren(...list.map((op) => {
     const time = new Date(op.created_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const item = make("li", {}, make("span", { kind: "grow", text: op.summary }, make("small", { text: `${time} · ${op.connection}` })), make("span", { kind: op.status, text: t(op.status) }));
+    const about = make("span", { kind: "grow", text: op.summary }, make("small", { text: `${time} · ${op.connection}` }));
+    if (op.output) about.append(make("pre", { kind: "live", text: op.output.trimEnd().split("\n").slice(-6).join("\n") }));
+    const item = make("li", {}, about, make("span", { kind: op.status, text: t(op.status) }));
     if (op.status === "running") item.append(button(t("cancel"), () => api("/api/cancel", { id: op.id }), "small"));
     if (undoable.includes(op.id)) {
       item.append(button(t("undo"), () => api("/api/undo", { id: op.id }).catch((e) => notice(t("undoFailed") + e.message)), "small"));
@@ -202,6 +220,7 @@ function showActivity(operations, undoable) {
 }
 
 function showAccess(state) {
+  const wasOpen = Boolean($("access").querySelector("details")?.open);
   const folders = state.folders.map((f) => {
     const can = [f.write && t("canEdit"), f.commands && t("canRun")].filter(Boolean).join(", ") || t("readOnly");
     return make("li", {}, make("span", { kind: "grow", text: f.name }, make("small", { text: f.path })), make("span", { kind: "quiet", text: can }));
@@ -209,11 +228,17 @@ function showAccess(state) {
   const grants = state.grants.map((g) =>
     make("li", {}, make("span", { kind: "grow", text: g.description }, make("small", { text: g.connection })), button(t("revoke"), () => api("/api/revoke", { id: g.id }), "small")));
   const box = $("access");
-  box.replaceChildren(folders.length ? make("ul", {}, ...folders) : make("p", { kind: "quiet", text: t("noFolders") }));
+  const full = (on) => () => api("/api/full-access", { on }).catch((e) => notice(e.message));
+  $("full").hidden = !state.full_access;
+  $("full").replaceChildren(make("span", { kind: "grow", text: t("fullOn") }), button(t("fullOff"), full(false)));
+  box.replaceChildren(folders.length || state.full_access ? make("ul", {}, ...folders) : make("p", { kind: "quiet", text: t("noFolders") }));
   if (grants.length) box.append(make("h2", { text: t("grants") }), make("ul", {}, ...grants));
+  if (!state.full_access) {
+    box.append(make("details", { open: wasOpen }, make("summary", { text: t("fullAccess") }), make("p", { kind: "hint", text: t("fullHint") }), make("div", { kind: "row" }, button(t("fullTurnOn"), full(true)))));
+  }
 }
 
-function showExtensions({ on, installed }) {
+function showExtensions({ on, installed }, fullAccess) {
   const change = (body) => () => api("/api/extensions", body).catch((e) => notice(e.message));
   const box = $("extensions");
   const list = installed.map((e) => {
@@ -226,18 +251,18 @@ function showExtensions({ on, installed }) {
   if (list.length) box.append(make("ul", {}, ...list));
   else if (on) box.append(make("p", { kind: "quiet", text: t("noExtensions") }));
   if (on) box.append(make("p", { kind: "quiet", text: t("refreshTools") }));
-  box.append(make("div", { kind: "row" }, button(t(on ? "turnOff" : "turnOn"), change({ on: !on }), on ? "small" : "")));
+  if (!fullAccess) box.append(make("div", { kind: "row" }, button(t(on ? "turnOff" : "turnOn"), change({ on: !on }), on ? "small" : "")));
 }
 
 const MARKS = { todo: "○", doing: "◐", done: "✓", dropped: "–" };
 
 function showPlans(plans) {
   $("planSection").hidden = !plans.length;
-  $("plans").replaceChildren(...plans.map(({ folder, plan }) => {
+  $("plans").replaceChildren(...plans.map((plan) => {
     const closed = plan.items.filter((i) => i.state === "done" || i.state === "dropped").length;
     const items = plan.items.map((i) =>
       make("li", { kind: i.state }, make("span", { text: MARKS[i.state] }), make("span", { kind: "grow", text: i.text }, ...(i.evidence ? [make("small", { text: (i.checked ? "✓ " : "") + i.evidence })] : []))));
-    return make("div", {}, make("p", { text: `${folder}: ${plan.goal} (${closed} ${t("of")} ${plan.items.length})` }), make("progress", { max: plan.items.length || 1, value: closed }), make("ul", {}, ...items));
+    return make("div", {}, make("p", { text: `${plan.folder}: ${plan.goal} (${closed} ${t("of")} ${plan.items.length})` }), make("progress", { max: plan.items.length || 1, value: closed }), make("ul", {}, ...items));
   }));
 }
 
@@ -361,6 +386,29 @@ function showRelay() {
   }
 }
 
+let toldRound = 0;
+
+function showClipboard({ on, stage, round, kept }) {
+  $("byHand").hidden = on;
+  const change = (now) => () => api("/api/clipboard", { on: now }).catch((e) => notice(e.message));
+  const parts = [];
+  if (on) {
+    parts.push(make("p", { kind: stage === "ready" ? "ok" : ["kept", "nocode", "unavailable"].includes(stage) ? "warning" : "quiet", text: t(`clip_${stage}`) }));
+    if (kept) {
+      const copyKept = button(t("copyResult").replace(/^3\. /, ""), () => copy(kept, copyKept), "primary");
+      parts.push(make("div", { kind: "row" }, copyKept));
+    }
+  } else {
+    parts.push(make("p", { kind: "hint", text: t("clipHint") }));
+  }
+  parts.push(make("div", { kind: "row" }, button(t(on ? "clipOff" : "clipOn"), change(!on))));
+  $("clipboard").replaceChildren(...parts);
+  if (on && round > toldRound && (stage === "ready" || stage === "kept")) {
+    toldRound = round;
+    tell({ id: "clipboard", summary: t(`clip_${stage}`) }, "WebGBT");
+  }
+}
+
 // ---- start ----
 
 function show(state) {
@@ -372,9 +420,10 @@ function show(state) {
   showWaiting(state.operations);
   showActivity(state.operations, state.undoable);
   showAccess(state);
-  showExtensions(state.extensions);
+  showExtensions(state.extensions, state.full_access);
   showTunnel(state.tunnel);
   showPlans(state.plans);
+  showClipboard(state.clipboard);
 }
 
 async function follow() {

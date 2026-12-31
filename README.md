@@ -1,8 +1,8 @@
 # WebGBT
 
-Let an ordinary web AI chat work with files and commands on your computer, with your approval.
+Turn an ordinary web AI chat into an agent that works with files and commands on your computer, with your approval or, if you choose so, without.
 
-WebGBT is a small program that runs only on your machine. You open a folder; the chat can look around in it, make edits and run commands, and you see and approve what it asks on a local page. It works with your existing chat subscription. There is no extra chat app, no API key for a model, and no WebGBT server.
+WebGBT is a small program that runs only on your machine. You open a folder; the chat can look around in it, make edits, run many commands at once and hand out work to helper agents. You see and approve what it asks on a local page. It works with your existing chat subscription. There is no extra chat app, no API key for a model, and no WebGBT server.
 
 > **Status: early version, 0.1.** The whole path works and is tested with official MCP clients on Windows, macOS and Linux. **It has not yet been run on a real provider's website by its authors**, and approved commands are not sandboxed. Do not rely on it for important work yet.
 
@@ -10,8 +10,8 @@ WebGBT is a small program that runs only on your machine. You open a folder; the
 
 | | Copy and paste | Direct connection (MCP) |
 | --- | --- | --- |
-| Works with | Any chat, any plan | ChatGPT, Claude, Mistral, within [what each plan allows](docs/compatibility.md) |
-| How it feels | You carry each step by hand | The chat calls tools by itself, you approve |
+| Works with | Any chat, any plan, Gemini's website included | ChatGPT, Claude, Mistral, Gemini in Antigravity, within [what each plan allows](docs/compatibility.md) |
+| How it feels | You carry each step: one copy and one paste when WebGBT follows the clipboard | The chat calls tools by itself, you approve |
 | Set-up | None | Once: a tunnel and a key |
 
 On ChatGPT, OpenAI documents reading files for Pro and above, and commands for Business, Enterprise and Edu. Plus is unclear. See [the evidence](docs/research/README.md).
@@ -46,11 +46,28 @@ Do this once. You need to be an admin or owner of the ChatGPT workspace.
 
 From then on `webgbt open <folder>` is all you need. No port is opened on your computer: the tunnel is an outgoing connection, only your workspace can use it, and approvals stay on your page. If OpenAI says that it cannot verify the link between workspace and organisation, that is on their side; [what is known about it](docs/research/README.md#chatgpt-tunnel).
 
+### Gemini
+
+- **Without copying:** [Google Antigravity](https://antigravity.google) is Google's own agent app, with Gemini models and a free plan. Run `webgbt connect antigravity`; this adds WebGBT to its list of MCP servers and leaves the other entries alone.
+- **On gemini.google.com:** Google takes custom connections only from adults in the US, in English. Everywhere else, use copy and paste.
+
 ### Any other chat or plan: copy and paste
 
-Press **Copy the starting message**, paste it into any AI chat with your question, paste the chat's answer back into the page, approve, and copy the result to the chat.
+Open **Copy and paste with any chat** on the page and press **Follow the clipboard**, then **Copy the starting message**, and paste it into the chat with your question. From then on: press the copy button of the chat's block, wait a moment, paste the result. WebGBT takes only blocks with this computer's code and ignores everything else you copy. You can also do each step by hand. [Why it stops there](docs/adr/0011-clipboard.md): programs may not read or type into the providers' pages.
 
 For Claude and Mistral, run `webgbt connect claude` (or `mistral`) and follow the steps it prints.
+
+## Full access: never ask, every folder
+
+For your own computer, if you do not want to approve anything or choose folders:
+
+```
+webgbt serve --full-access
+```
+
+Every folder on every drive is then open under its ordinary path, and edits, commands and extensions run without a question. It stays on until you press **Ask me again** on the page or run `webgbt full-access off`.
+
+**Know what you give up:** whatever the chat reads, a web page or a file, could contain text that makes it run a command, and nobody stands in between. Everyone who may use your plugin could run commands too, so do not share it with your ChatGPT workspace. The connection itself stays closed to others, every call is logged, and edits can be undone. ChatGPT may still ask for its own confirmation of actions that change something; that is ChatGPT's setting, and WebGBT tells it truthfully which tools do. [Details](docs/adr/0009-full-access.md).
 
 ## What the chat can do
 
@@ -60,7 +77,12 @@ For Claude and Mistral, run `webgbt connect claude` (or `mistral`) and follow th
 | `list_dir`, `read_file`, `search` | Look at only what it needs: outlines, line ranges, several files at once |
 | `update_plan` | Keep your request word for word and a checklist outside the chat, with proof for each finished step. A new chat carries on from it, and you can follow the progress on the page |
 | `edit_files` | Make several edits as one change, which you can undo |
-| `run_command` | Run a program. Long ones keep running after the chat's call ends |
+| `run_command` | Run a program. Long ones keep running after the chat's call ends; servers run in the background |
+| `read_many`, `run_many` | Do up to 20 things side by side in one call |
+| `start_agent` | Give a task to OpenAI's Codex on your computer, several at once, each on its own git branch if wanted. You install Codex and sign in; it uses your plan's Codex allowance |
+| `list_operations`, `wait_operation`, `stop_operation` | See what runs, get its output so far, end it. A new chat finds running work again |
+
+For example: *"Start the dev server, run the tests and the linter at the same time, and let two agents write the missing tests of the api and web folders on separate branches."* [How this works](docs/adr/0010-parallel-agent.md).
 
 ## Extensions
 
@@ -77,7 +99,9 @@ It reads `.mcp.json`, Claude plugins and `SKILL.md` as they are. Hooks, agents, 
 
 ## What protects you
 
-- Nothing is open until you open it. Your home folder and whole drives cannot be opened.
+This is the default. Full access gives up the first three points except for keys and passwords.
+
+- Nothing is open until you open it. Your home folder and whole drives cannot be opened by name.
 - The first read of a folder asks; edits show their diff; commands show their exact arguments and program file.
 - Files such as `.env` and keys are never opened, and known key formats are removed from everything sent.
 - Approvals happen on a page that neither the chat nor the tunnel can reach.

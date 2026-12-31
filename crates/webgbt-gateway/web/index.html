@@ -15,6 +15,7 @@
   <button id="pause" type="button" hidden></button>
 </header>
 <p id="notice" role="alert" hidden></p>
+<div id="full" role="status" hidden></div>
 <main id="main" hidden>
   <div class="column">
     <section aria-live="polite">
@@ -26,7 +27,9 @@
       <details id="relayBox">
       <summary data-t="relay"></summary>
       <p class="hint" data-t="relayHint"></p>
+      <div id="clipboard"></div>
       <div class="row"><button id="primer" type="button" data-t="copyPrimer"></button></div>
+      <div id="byHand">
       <label for="paste" data-t="pasteLabel"></label>
       <textarea id="paste" rows="5" spellcheck="false"></textarea>
       <div class="row">
@@ -35,6 +38,7 @@
       </div>
       <p id="relayProblem" class="problem" role="alert" hidden></p>
       <div id="relayResult"></div>
+      </div>
       </details>
     </section>
   </div>
