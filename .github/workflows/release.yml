@@ -62,9 +62,19 @@ jobs:
         with:
           merge-multiple: true
       - run: cp "source/docs/releases/$GITHUB_REF_NAME.md" notes.md
-      - run: sha256sum webgbt-* > SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "WebGBT ${GITHUB_REF_NAME#v}" --notes-file notes.md webgbt-* SHA256SUMS.txt
+      # The release exists already when its tag was made on GitHub's release page.
+      - run: |
+          sha256sum webgbt-* > SHA256SUMS.txt
+          title="WebGBT ${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$title" --notes-file notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber webgbt-* SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   # Install the published files the way a user does.
   try-windows:
