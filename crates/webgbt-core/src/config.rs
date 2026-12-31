@@ -17,6 +17,9 @@ pub struct Config {
     /// Every drive open for everything, and nothing asks. For one person's own computer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub full_access: bool,
+    /// Look for requests on the clipboard and put their results there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clipboard: bool,
     #[serde(default)]
     pub server: Server,
     #[serde(default)]
@@ -119,6 +122,7 @@ impl Default for Config {
             version: 1,
             extensions: false,
             full_access: false,
+            clipboard: false,
             server: Server::default(),
             limits: Limits::default(),
             tunnel: None,

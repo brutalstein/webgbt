@@ -93,7 +93,10 @@ fn split<'a>(config: &'a Config, path: &str) -> Result<(&'a Root, PathBuf), Tool
         if part == ".." || part.contains('\0') || !matches!(Path::new(part).components().next(), Some(Component::Normal(_))) {
             return Err(outside());
         }
-        if cfg!(windows) && !plain_on_windows(part) {
+        // Windows itself hands out short names, as in `C:/Users/SOMEON~1/AppData/Local/Temp`. With
+        // full access links are followed to the real name first, and that name is checked.
+        let short = config.full_access && plain_on_windows(&part.replace('~', "-"));
+        if cfg!(windows) && !short && !plain_on_windows(part) {
             return Err(ToolError::new(
                 ErrorCode::InvalidArguments,
                 "This name has a special meaning on Windows. Use the plain long name.",

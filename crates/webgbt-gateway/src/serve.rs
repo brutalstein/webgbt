@@ -18,6 +18,7 @@ use webgbt_core::audit::Audit;
 use webgbt_core::{Config, Engine, Paths, SubmitOptions};
 use webgbt_protocol::{Reply, ToolCall, ToolSpec};
 
+use crate::clipboard::Clipboard;
 use crate::console::Console;
 use crate::mcp::{ConnectionName, McpServer};
 use crate::tunnel::TunnelControl;
@@ -63,8 +64,11 @@ pub async fn start(paths: &Paths) -> Result<Running, String> {
     let extensions = webgbt_extensions::register(&mut registry, &paths.state());
     let engine = Engine::new(registry, config, Some(paths.config()), paths.state(), Audit::open(&paths.audit())?);
     let tunnel = Arc::new(TunnelControl::new(engine.clone(), paths.clone()));
-    let console = Arc::new(Console::new(engine.clone(), paths.clone(), tunnel.clone(), extensions, console_address.port()));
+    let clipboard = Arc::new(Clipboard::new(engine.clone(), paths.clone()));
+    let console =
+        Arc::new(Console::new(engine.clone(), paths.clone(), tunnel.clone(), extensions, clipboard.clone(), console_address.port()));
     let stop = CancellationToken::new();
+    clipboard.follow(stop.clone());
     let serve = |listener: TcpListener, router: Router| {
         let stop = stop.clone();
         tokio::spawn(async move {

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "gemini",
-  "checked": "2026-12-30",
+  "checked": "2026-12-31",
   "name": "Gemini",
   "url": "https://gemini.google.com",
   "mcp": {
@@ -19,11 +19,11 @@
     "limits": [
       "Manual confirmation before writes"
     ],
-    "webgbt": "planned: needs the OAuth server (roadmap phase 2)"
+    "webgbt": "not possible outside the US; there it needs the OAuth server (roadmap phase 2)"
   },
   "relay": {
     "status": "works-anywhere",
-    "note": "Manual copy and paste; needs no provider feature."
+    "note": "Copy and paste; with \"Follow the clipboard\" one copy and one paste for each round."
   },
   "sources": [
     "https://support.google.com/gemini/answer/17209137"

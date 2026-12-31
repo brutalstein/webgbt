@@ -22,8 +22,13 @@ Standard [Model Context Protocol](https://modelcontextprotocol.io/specification/
 | `search` | `query`, `path`, `regex?`, `glob?`, `max_results?` | yes |
 | `update_plan` | `folder`, `goal?`, `request?`, `add?`, `set?`, `note?`, `replace?` | no: it writes WebGBT's own records |
 | `edit_files` | `edits`: list of `path`, `old_text`, `new_text` (empty `old_text` creates a file) | no |
-| `run_command` | `cwd`, `program`, `args?`, `timeout_seconds?` | no |
+| `run_command` | `cwd`, `program`, `args?`, `input?`, `timeout_seconds?`, `background?` | no |
+| `start_agent` | `folder`, `task`, `separate_copy?` | no |
+| `read_many` | `calls`: 1 to 20 of `tool`, `args`; reading tools only | yes |
+| `run_many` | `calls`: 1 to 20 of `tool`, `args` | no |
 | `wait_operation` | `operation_id`, `from_line?` | yes |
+| `list_operations` | none | yes |
+| `stop_operation` | `operation_id` | no |
 | `find_tools` ¹ | `query?` | yes |
 | `use_skill` ¹ | `skill`, `file?` | yes |
 | `call_tool` ¹ | `tool`: `extension/server/tool`, `arguments?` | no |
@@ -32,7 +37,11 @@ Standard [Model Context Protocol](https://modelcontextprotocol.io/specification/
 
 ¹ Only when the user switched extensions on ([ADR 8](adr/0008-extensions.md)).
 
-Paths start with the folder's name: `demo/src/main.rs`.
+Paths start with the folder's name, `demo/src/main.rs`, or are full paths that lead into an opened folder. With full access every full path works.
+
+A batch answers with one section for each call, in order: `## 2. run_command: ok (op_…)` and its text. Its own `status` is `error` only if no call succeeded. If it takes longer than the inline wait, the reply holds the sections that are ready and the batch's `operation_id`.
+
+A `running` reply holds the output so far. For a background command it is the normal state.
 
 ### Result
 
@@ -57,7 +66,8 @@ The model writes one fenced block and stops:
 ````
 
 - `v` must be 1. `id` is any short string and is echoed back. Several blocks in one message are handled in order.
-- The person pastes the message into the console. Every relay request that opens a file or runs something needs approval there, whatever other grants exist.
+- `code` is needed only when WebGBT follows the clipboard ([ADR 11](adr/0011-clipboard.md)). It is in the starting message.
+- The person pastes the message into the console. Every relay request that opens a file or runs something needs approval there, whatever other grants exist, unless full access is on.
 
 The console returns text to paste back:
 

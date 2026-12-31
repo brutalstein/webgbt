@@ -96,7 +96,7 @@ export async function start({ write = true, commands = true, connections = ["gen
     await ended;
     rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
-  return { api, answer, cli, stop, link, nextLink, home, project, keys, env, consoleUrl, mcpUrl: `http://127.0.0.1:${mcpPort}/mcp`, pid: child.pid };
+  return { api, answer, cli, stop, link, nextLink, home, project, keys, env, program: PROGRAM, consoleUrl, mcpUrl: `http://127.0.0.1:${mcpPort}/mcp`, pid: child.pid };
 }
 
 export const textOf = (result) => result.content.map((c) => c.text).join("\n");

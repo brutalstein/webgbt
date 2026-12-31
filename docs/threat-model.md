@@ -35,6 +35,15 @@ We do trust: the operating system, the user's own account, and the provider with
 | T13 | Later denial of what happened | Hash-chained log, `webgbt audit verify` | `audit.rs` |
 | T14 | A program placed in the project folder shadows a real one (Windows searches the current folder) | Programs are resolved from `PATH` first and started by full path | `command.rs` |
 
+| T21 | Another program or page puts a request on the clipboard | Off by default; every request must carry a random code from the starting message; other text is neither parsed, kept nor logged | `clipboard.rs`, `gemini.test.mjs` |
+| T22 | A batch hides what it does | Each call inside is judged, approved and logged by itself; a batch of reads refuses anything that writes | `engine.rs` |
+
+## Full access
+
+`full_access` ([ADR 9](adr/0009-full-access.md)) is for one person on their own computer. It removes the answers to **T1, T2, T4, T17 to T20**: every folder is open and nothing asks. Injected text can then make the chat run any program with the user's rights, and WebGBT cannot tell such a request from a wanted one. The same holds for everyone who may use the plugin, if it is shared with a workspace.
+
+Still in force, and tested in `full_access.rs` and `agent.test.mjs`: keys for every connection, Host and Origin checks, separate ports (T7, T8, T9), file tools that refuse secret-named files and WebGBT's own folder, redaction (T3), the scrubbed environment (T10), limits (T12), and the log (T13). A command can read what the file tools refuse, so these protect against accidents, not against an attack.
+
 ## Known gaps
 
 - **Edits plus tests is code execution.** When both are allowed for a session, the chat can write code and have the test command run it. Do this only in projects where you would run the chat's code anyway.
@@ -43,6 +52,7 @@ We do trust: the operating system, the user's own account, and the provider with
 - **The plan is a memory, and a memory can be poisoned.** Text in a file could talk a chat into saving a misleading note, which the next chat reads. The plan is shown on the console for that reason.
 - The results of finished operations are kept in memory and are lost when WebGBT stops.
 - **Extensions are code and instructions of strangers.** Enabled servers run with the user's rights, and `npx`-style servers can fetch different code at each start. A skill can tell the chat to do harmful things; those still need approval.
+- **Helper agents decide for themselves.** `start_agent` is approved once for a whole task; Codex then runs its own commands, in its `workspace-write` sandbox, or with full access in none.
 - **No sandbox.** An approved command has all of the user's rights, including the network and files outside the folder. Approve commands as you would type them.
 - **Redaction is pattern matching.** It misses secrets in unknown formats. It is a second line, not a promise.
 - **The log shows tampering, not deletion of its end.** Someone with write access can cut off the newest entries.

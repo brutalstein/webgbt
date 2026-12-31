@@ -19,11 +19,12 @@ use webgbt_core::{Config, Engine, Paths, SubmitOptions, constant_time_eq, random
 use webgbt_extensions::Hub;
 use webgbt_protocol::{Reply, relay};
 
+use crate::clipboard::Clipboard;
 use crate::serve::{host_allowed, plain};
 use crate::tunnel::TunnelControl;
 
 const CODE_LIFETIME: Duration = Duration::from_secs(120);
-const RELAY: &str = "relay";
+pub(crate) const RELAY: &str = "relay";
 const SHOWN_OPERATIONS: usize = 60;
 const SHOWN_PLANS: usize = 4;
 
@@ -32,6 +33,7 @@ pub struct Console {
     paths: Paths,
     tunnel: Arc<TunnelControl>,
     extensions: Arc<Hub>,
+    clipboard: Arc<Clipboard>,
     port: u16,
     codes: Mutex<Vec<(String, Instant)>>,
     /// Secrets of open pages. Only ever in memory: a file could be read by a tool.
@@ -41,8 +43,15 @@ pub struct Console {
 type Shared = State<Arc<Console>>;
 
 impl Console {
-    pub fn new(engine: Engine, paths: Paths, tunnel: Arc<TunnelControl>, extensions: Arc<Hub>, port: u16) -> Self {
-        Self { engine, paths, tunnel, extensions, port, codes: Mutex::default(), sessions: Mutex::default() }
+    pub fn new(
+        engine: Engine,
+        paths: Paths,
+        tunnel: Arc<TunnelControl>,
+        extensions: Arc<Hub>,
+        clipboard: Arc<Clipboard>,
+        port: u16,
+    ) -> Self {
+        Self { engine, paths, tunnel, extensions, clipboard, port, codes: Mutex::default(), sessions: Mutex::default() }
     }
 
     /// A code that opens the console once, within two minutes.
@@ -79,6 +88,7 @@ pub fn router(console: Arc<Console>) -> Router {
         .route("/api/tunnel", post(tunnel))
         .route("/api/extensions", post(extensions))
         .route("/api/full-access", post(full_access))
+        .route("/api/clipboard", post(clipboard))
         .route("/api/primer", get(primer))
         .route("/api/relay", post(relay_submit))
         .route("/api/result", post(relay_result))
@@ -168,6 +178,7 @@ async fn state(State(console): Shared, Query(query): Query<Since>) -> Json<Value
         "extensions": json!({ "on": config.extensions, "installed": installed(&console.extensions) }),
         "undoable": webgbt_tools::edit::undoable(console.engine.state()),
         "full_access": config.full_access,
+        "clipboard": console.clipboard.view(),
         "plans": webgbt_tools::plan::recent(console.engine.state(), SHOWN_PLANS),
         "folders": named(&config).map(|r| json!({ "name": r.name, "path": r.path, "write": r.write, "commands": r.commands })).collect::<Vec<_>>(),
         "connections": config.connections.iter().map(|c| json!({ "name": c.name, "provider": c.provider })).collect::<Vec<_>>(),
@@ -283,28 +294,35 @@ fn named(config: &Config) -> impl Iterator<Item = &Root> {
 }
 
 #[derive(Deserialize)]
-struct FullAccess {
+struct Switch {
     on: bool,
 }
 
-async fn full_access(State(console): Shared, Json(body): Json<FullAccess>) -> Response {
-    let change = || {
-        let mut config = Config::load(&console.paths.config())?;
-        config.full_access = body.on;
-        config.save(&console.paths.config())
-    };
-    let result = change();
+async fn full_access(State(console): Shared, Json(body): Json<Switch>) -> Response {
+    let result = change(&console, |config| config.full_access = body.on);
     if result.is_ok() {
         console.engine.record(if body.on { "full_access_on" } else { "full_access_off" }, "");
     }
-    console.engine.touch();
     answer(result)
+}
+
+async fn clipboard(State(console): Shared, Json(body): Json<Switch>) -> Response {
+    answer(change(&console, |config| config.clipboard = body.on))
+}
+
+fn change(console: &Console, edit: impl FnOnce(&mut Config)) -> Result<(), String> {
+    let mut config = Config::load(&console.paths.config())?;
+    edit(&mut config);
+    config.save(&console.paths.config())?;
+    console.engine.touch();
+    Ok(())
 }
 
 async fn primer(State(console): Shared) -> Json<Value> {
     let config = console.engine.config();
+    let code = config.clipboard.then(|| console.clipboard.code().ok()).flatten();
     let names: Vec<String> = named(&config).map(|r| r.name.clone()).collect();
-    Json(json!({ "text": relay::primer(&console.engine.tools(), &names, config.full_access) }))
+    Json(json!({ "text": relay::primer(&console.engine.tools(), &names, config.full_access, code.as_deref()) }))
 }
 
 #[derive(Deserialize)]
